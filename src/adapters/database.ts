@@ -1,0 +1,162 @@
+import { cardTypes, type Snapshot, type Word, type WordDraft, type StudyCard, type ReviewEvent, type ReviewInput } from '../domain/models'
+import { isSpellingCorrect, validateWord } from '../domain/learning'
+import { createSchedule, schedulerAdapter, schedulerVersion } from './scheduler'
+
+function request<T>(value: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    value.onsuccess = () => resolve(value.result)
+    value.onerror = () => reject(value.error ?? new Error('本地数据库请求失败。'))
+  })
+}
+
+export class LocalRepository {
+  private connection: Promise<IDBDatabase> | undefined
+  constructor(private readonly name = 'wordforge-v1') {}
+
+  private open(): Promise<IDBDatabase> {
+    if (this.connection) return this.connection
+    this.connection = new Promise((resolve, reject) => {
+      if (typeof indexedDB === 'undefined') { reject(new Error('此浏览器无法使用 IndexedDB，请关闭隐私限制或更换浏览器。')); return }
+      const opening = indexedDB.open(this.name, 1)
+      opening.onupgradeneeded = () => {
+        const db = opening.result
+        const words = db.createObjectStore('words', { keyPath: 'id' })
+        words.createIndex('lemma', 'lemma', { unique: true })
+        const cards = db.createObjectStore('cards', { keyPath: 'id' })
+        cards.createIndex('wordId', 'wordId')
+        cards.createIndex('wordType', ['wordId', 'cardType'], { unique: true })
+        const events = db.createObjectStore('events', { keyPath: 'id' })
+        events.createIndex('cardId', 'cardId')
+      }
+      opening.onsuccess = () => {
+        const db = opening.result
+        db.onversionchange = () => { db.close(); this.connection = undefined }
+        resolve(db)
+      }
+      opening.onerror = () => { this.connection = undefined; reject(opening.error) }
+      opening.onblocked = () => { reject(new Error('本地数据库升级被其他标签页阻止，请关闭其他 WordForge 标签页后重试。')); this.connection = undefined }
+    })
+    return this.connection
+  }
+
+  private async transaction<T>(mode: IDBTransactionMode, work: (tx: IDBTransaction) => Promise<T>): Promise<T> {
+    const db = await this.open()
+    const tx = db.transaction(['words', 'cards', 'events'], mode)
+    const done = new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error ?? new Error('保存失败，本次操作未写入。'))
+      tx.onerror = () => { /* onabort reports the atomic transaction failure */ }
+    })
+    // Attach immediately, so an early abort cannot become an unhandled rejection.
+    void done.catch(() => undefined)
+    try {
+      const result = await work(tx)
+      await done
+      return result
+    } catch (error) {
+      try { tx.abort() } catch { /* Already completed or aborted. */ }
+      await done.catch(() => undefined)
+      if (error instanceof DOMException && error.name === 'QuotaExceededError') throw new Error('本地存储空间不足，请先导出备份并释放空间。', { cause: error })
+      throw error
+    }
+  }
+
+  snapshot(): Promise<Snapshot> {
+    return this.transaction('readonly', async tx => {
+      const [words, cards, events] = await Promise.all([
+        request(tx.objectStore('words').getAll()) as Promise<Word[]>,
+        request(tx.objectStore('cards').getAll()) as Promise<StudyCard[]>,
+        request(tx.objectStore('events').getAll()) as Promise<ReviewEvent[]>,
+      ])
+      return { words, cards, events }
+    })
+  }
+
+  async saveWord(input: WordDraft, id?: string, expectedUpdatedAt?: string): Promise<Word> {
+    const draft = validateWord(input)
+    const now = new Date().toISOString()
+    const initial = await createSchedule(new Date(now))
+    return this.transaction('readwrite', async tx => {
+      const words = tx.objectStore('words')
+      const duplicate = await request(words.index('lemma').get(draft.lemma)) as Word | undefined
+      if (duplicate && duplicate.id !== id) throw new Error(`“${draft.lemma}”已在词库中${duplicate.archivedAt ? '（已归档）' : ''}，请编辑已有单词。`)
+      const existing = id ? await request(words.get(id)) as Word | undefined : undefined
+      if (id && !existing) throw new Error('此单词已被删除，请刷新词库。')
+      if (existing && expectedUpdatedAt && existing.updatedAt !== expectedUpdatedAt) throw new Error('此单词已在另一标签页修改，请关闭编辑窗口并重新打开。')
+      const word: Word = { ...draft, id: existing?.id ?? crypto.randomUUID(), contentSource: draft.enrichment ? 'dictionary' : 'user', createdAt: existing?.createdAt ?? now, updatedAt: now, archivedAt: existing?.archivedAt ?? null }
+      await request(words.put(word))
+      if (!existing) {
+        for (const cardType of cardTypes) {
+          const id = crypto.randomUUID()
+          const card: StudyCard = { id, wordId: word.id, cardType, fsrsState: { ...initial, cardId: id }, stage: 'new', dueAt: now, lastReviewAt: null, reviewCount: 0, createdAt: now, updatedAt: now, version: 0 }
+          await request(tx.objectStore('cards').add(card))
+        }
+      }
+      return word
+    })
+  }
+
+  async archiveWord(id: string, archived: boolean): Promise<void> {
+    await this.transaction('readwrite', async tx => {
+      const store = tx.objectStore('words')
+      const word = await request(store.get(id)) as Word | undefined
+      if (!word) throw new Error('此单词已被删除。')
+      const now = new Date().toISOString()
+      await request(store.put({ ...word, archivedAt: archived ? now : null, updatedAt: now }))
+    })
+  }
+
+  async deleteWord(id: string): Promise<void> {
+    await this.transaction('readwrite', async tx => {
+      const cards = tx.objectStore('cards')
+      const events = tx.objectStore('events')
+      const related = await request(cards.index('wordId').getAll(id)) as StudyCard[]
+      for (const card of related) {
+        const keys = await request(events.index('cardId').getAllKeys(card.id))
+        for (const key of keys) await request(events.delete(key))
+        await request(cards.delete(card.id))
+      }
+      await request(tx.objectStore('words').delete(id))
+    })
+  }
+
+  async review(input: ReviewInput): Promise<ReviewEvent> {
+    // Initialize the async scheduler before opening the IDB transaction.
+    const scheduler = await schedulerAdapter()
+    return this.transaction('readwrite', async tx => {
+      const events = tx.objectStore('events')
+      const existing = await request(events.get(input.id)) as ReviewEvent | undefined
+      if (existing) {
+        if (existing.cardId !== input.cardId || existing.rating !== input.rating || existing.answerText !== input.answerText || existing.isCorrect !== input.isCorrect || existing.reviewedAt !== input.reviewedAt || existing.responseMs !== input.responseMs) throw new Error('复习事件 ID 已存在，且内容不同。')
+        return existing
+      }
+      const cards = tx.objectStore('cards')
+      const card = await request(cards.get(input.cardId)) as StudyCard | undefined
+      if (!card) throw new Error('此卡片已被删除，请重新开始复习。')
+      const word = await request(tx.objectStore('words').get(card.wordId)) as Word | undefined
+      if (!word || word.archivedAt) throw new Error('此单词已归档或删除，请重新开始复习。')
+      if (card.version !== input.expectedVersion) throw new Error('此卡片已在另一标签页复习，请重新开始以加载最新进度。本次没有重复计入。')
+      if (![1, 2, 3, 4].includes(input.rating)) throw new Error('无效的复习评级。')
+      if (!Number.isFinite(input.responseMs) || input.responseMs < 0) throw new Error('无效的作答时间。')
+      const now = new Date(input.reviewedAt)
+      if (!Number.isFinite(now.getTime()) || (card.lastReviewAt && now.getTime() < Date.parse(card.lastReviewAt))) throw new Error('复习时间无效，请检查设备时间。')
+      if (card.cardType !== 'recognition') {
+        if (input.answerText === null || input.isCorrect !== isSpellingCorrect(input.answerText, word.lemma)) throw new Error('客观正确性与答案不一致。')
+        if (!input.isCorrect && input.rating !== 1) throw new Error('错误答案必须记录为 Again，不能改评为正确。')
+      } else if (input.isCorrect !== null || input.answerText !== null) throw new Error('词义识别使用主观评级。')
+      const result = scheduler.review(card.fsrsState, input.rating, now)
+      const { log, ...schedule } = result
+      const event: ReviewEvent = { id: input.id, cardId: card.id, reviewedAt: now.toISOString(), mode: card.cardType, isCorrect: input.isCorrect, rating: input.rating, responseMs: input.responseMs, answerText: input.answerText, schedulerVersion, schedulerLog: log, createdAt: new Date().toISOString() }
+      await request(events.add(event))
+      await request(cards.put({ ...card, ...schedule, lastReviewAt: event.reviewedAt, reviewCount: card.reviewCount + 1, updatedAt: event.createdAt, version: card.version + 1 } satisfies StudyCard))
+      return event
+    })
+  }
+
+  async close(): Promise<void> {
+    if (this.connection) (await this.connection).close()
+    this.connection = undefined
+  }
+}
+
+export const repository = new LocalRepository()

@@ -1,0 +1,118 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { LocalRepository } from '../src/adapters/database'
+import { dueCards } from '../src/domain/learning'
+import { createBackup } from '../src/adapters/backup'
+import type { ReviewInput, StudyCard, WordDraft } from '../src/domain/models'
+
+const draft: WordDraft = { lemma: 'meditate', meaningZh: '冥想；沉思', definition: 'to think quietly', phonetic: '', exampleText: '', exampleTranslation: '', tags: ['daily'] }
+let repo: LocalRepository
+let name: string
+
+beforeEach(() => { name = `test-${crypto.randomUUID()}`; repo = new LocalRepository(name) })
+afterEach(async () => { await repo.close() })
+
+async function setup(type = 'spelling') {
+  const word = await repo.saveWord(draft)
+  const card = (await repo.snapshot()).cards.find(c => c.cardType === type)!
+  return { word, card }
+}
+
+function input(card: StudyCard, overrides: Partial<ReviewInput> = {}): ReviewInput {
+  return { id: crypto.randomUUID(), cardId: card.id, expectedVersion: card.version, reviewedAt: new Date().toISOString(), isCorrect: true, rating: 3, responseMs: 900, answerText: ' MEDITATE ', ...overrides }
+}
+
+describe('transactional local repository', () => {
+  it('creates three independent cards with distinct scheduler identities', async () => {
+    const { word } = await setup()
+    const state = await repo.snapshot()
+    expect(state.cards).toHaveLength(3)
+    expect(new Set(state.cards.map(c => c.cardType)).size).toBe(3)
+    expect(new Set(state.cards.map(c => c.fsrsState.cardId)).size).toBe(3)
+    expect(state.cards.every(c => c.wordId === word.id && c.version === 0)).toBe(true)
+  })
+  it('rejects duplicate lemmas, including simultaneous normalized additions', async () => {
+    const results = await Promise.allSettled([repo.saveWord(draft), repo.saveWord({ ...draft, lemma: ' MEDITATE ' })])
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+    expect((await repo.snapshot()).cards).toHaveLength(3)
+  })
+  it('atomically saves a review, survives reopening, and leaves other abilities unchanged', async () => {
+    const { card } = await setup()
+    await repo.review(input(card))
+    await repo.close()
+    const reopened = new LocalRepository(name)
+    const state = await reopened.snapshot()
+    expect(state.words[0]?.lemma).toBe('meditate')
+    expect(state.events).toHaveLength(1)
+    expect(state.cards.find(c => c.id === card.id)).toMatchObject({ version: 1, reviewCount: 1, stage: 'review' })
+    expect(state.cards.filter(c => c.cardType !== 'spelling').every(c => c.reviewCount === 0)).toBe(true)
+    await reopened.close()
+  })
+  it('idempotently retries one event without changing the schedule or history', async () => {
+    const { card } = await setup()
+    const attempt = input(card)
+    const [a, b] = await Promise.all([repo.review(attempt), repo.review(attempt)])
+    expect(a).toEqual(b)
+    const state = await repo.snapshot()
+    expect(state.events).toHaveLength(1)
+    expect(state.cards.find(c => c.id === card.id)?.version).toBe(1)
+    await expect(repo.review({ ...attempt, rating: 4 })).rejects.toThrow('内容不同')
+  })
+  it('rejects a second tab’s stale card version without recording it', async () => {
+    const { card } = await setup()
+    const other = new LocalRepository(name)
+    const results = await Promise.allSettled([repo.review(input(card)), other.review(input(card))])
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+    expect((await repo.snapshot()).events).toHaveLength(1)
+    await other.close()
+  })
+  it('enforces objective correctness and never allows a wrong answer to get Good or Easy', async () => {
+    const { card } = await setup()
+    for (const rating of [2, 3, 4] as const) await expect(repo.review(input(card, { answerText: 'mediatate', isCorrect: false, rating }))).rejects.toThrow('Again')
+    await expect(repo.review(input(card, { answerText: 'mediatate', isCorrect: true }))).rejects.toThrow('不一致')
+    expect((await repo.snapshot()).events).toHaveLength(0)
+    await repo.review(input(card, { answerText: 'mediatate', isCorrect: false, rating: 1 }))
+    expect((await repo.snapshot()).events[0]).toMatchObject({ isCorrect: false, rating: 1, answerText: 'mediatate' })
+  })
+  it('keeps an Again card due the next day after persistence', async () => {
+    const { card } = await setup()
+    const attempt = input(card, { answerText: 'mediatate', isCorrect: false, rating: 1 })
+    await repo.review(attempt)
+    const state = await repo.snapshot()
+    expect(dueCards(state, new Date(Date.parse(attempt.reviewedAt) + 86400000), 'spelling').map(c => c.id)).toContain(card.id)
+    const updated = state.cards.find(c => c.id === card.id)!
+    expect(dueCards(state, new Date(Date.parse(updated.dueAt) - 1), 'spelling')).toHaveLength(0)
+    expect(dueCards(state, new Date(updated.dueAt), 'spelling')).toHaveLength(1)
+  })
+  it('preserves schedules when editing and protects against a stale word editor', async () => {
+    const { word, card } = await setup()
+    await repo.review(input(card))
+    const before = await repo.snapshot()
+    const updated = await repo.saveWord({ ...draft, meaningZh: '静心思考' }, word.id, word.updatedAt)
+    expect((await repo.snapshot()).cards).toEqual(before.cards)
+    await expect(repo.saveWord({ ...draft, meaningZh: '旧修改' }, word.id, '2000-01-01T00:00:00.000Z')).rejects.toThrow('另一标签页')
+    expect(updated.meaningZh).toBe('静心思考')
+  })
+  it('archives without destroying history and deletes related records only on permanent deletion', async () => {
+    const { word, card } = await setup()
+    await repo.review(input(card))
+    await repo.archiveWord(word.id, true)
+    const archived = await repo.snapshot()
+    expect(dueCards(archived, new Date(Date.now() + 86400000 * 30))).toHaveLength(0)
+    expect(archived.events).toHaveLength(1)
+    await expect(repo.review(input(archived.cards.find(c => c.id === card.id)!))).rejects.toThrow('归档')
+    await repo.archiveWord(word.id, false)
+    expect(dueCards(await repo.snapshot(), new Date(Date.now() + 86400000 * 30))).toHaveLength(3)
+    await repo.deleteWord(word.id)
+    expect(await repo.snapshot()).toEqual({ words: [], cards: [], events: [] })
+  })
+  it('exports complete scheduler state and immutable history with a versioned format', async () => {
+    const { card } = await setup()
+    await repo.review(input(card))
+    const state = await repo.snapshot()
+    const backup = createBackup(state)
+    const restored = JSON.parse(JSON.stringify(backup))
+    expect(restored).toMatchObject({ format: 'wordforge-backup', schemaVersion: 1, words: state.words, cards: state.cards, events: state.events })
+    expect(restored.cards[0].fsrsState).toHaveProperty('stabilityFast')
+    expect(restored.events[0].schedulerLog).toHaveProperty('rating')
+  })
+})
