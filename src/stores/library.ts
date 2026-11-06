@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import type { ReviewInput, Snapshot, WordDraft } from '../domain/models'
 import { dueCards, studyStats } from '../domain/learning'
 import { repository } from '../adapters/database'
+import { vocabularyStats } from '../domain/vocabulary-stats'
 
 export const useLibrary = defineStore('library', () => {
   const data = ref<Snapshot>({ words: [], cards: [], events: [] })
@@ -15,6 +16,7 @@ export const useLibrary = defineStore('library', () => {
   const activeWords = computed(() => data.value.words.filter(w => !w.archivedAt))
   const due = computed(() => dueCards(data.value, now.value))
   const stats = computed(() => studyStats(data.value, now.value))
+  const vocabulary = computed(() => vocabularyStats(data.value, now.value))
 
   async function refresh() {
     try {
@@ -43,5 +45,5 @@ export const useLibrary = defineStore('library', () => {
   const deleteWord = (id: string) => mutate(() => repository.deleteWord(id))
   const review = (input: ReviewInput) => mutate(() => repository.review(input))
 
-  return { data, ready, error, now, savedAt, saving, notice, activeWords, due, stats, refresh, saveWord, archiveWord, deleteWord, review }
+  return { data, ready, error, now, savedAt, saving, notice, activeWords, due, stats, vocabulary, refresh, saveWord, archiveWord, deleteWord, review }
 })

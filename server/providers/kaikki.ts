@@ -45,35 +45,29 @@ export function wiktionaryCredit(lemma: string): SourceCredit {
 }
 
 export function parseKaikki(body: string, lemma: string): LookupEntry[] {
-  return body.split('\n').filter(line => line.trim()).map((line, index): LookupEntry | null => {
+  return body.split('\n').filter(line => line.trim()).flatMap((line, index): LookupEntry[] => {
     const entry = object(JSON.parse(line))
-    if (entry.lang_code !== 'en' || text(entry.word).toLowerCase() !== lemma) return null
-    const allSenses = array(entry.senses).map(object)
-    const current = allSenses.filter(s => !array(s.tags).some(t => ['obsolete', 'archaic', 'form-of'].includes(text(t))))
-    if (!current.length) return null
-    const usable = current.filter(s => array(s.glosses).some(g => text(g)))
-    const sense = usable.find(s => usageExample(s)) ?? usable[0]
-    const definition = array(sense?.glosses).map(text).filter(Boolean).at(-1)?.slice(0, 1000) ?? ''
-    if (!definition) return null
-    const meanings = array(entry.translations).map(object)
-      .filter(t => ['zh', 'cmn'].includes(text(t.lang_code)) && /[\u3400-\u9fff]/.test(text(t.word)))
-      .map(t => text(t.word).split('/').at(-1)?.trim() ?? '').filter(Boolean)
-    const meaningZh = [...new Set(meanings)].slice(0, 5).join('；').slice(0, 500)
-    const id = `wiktionary:${lemma}:${text(entry.pos)}:${index}`
-    const pronunciation = selectPronunciation(entry.sounds, id)
-    const phonetic = pronunciation?.transcription ?? ''
+    if (entry.lang_code !== 'en' || text(entry.word).toLowerCase() !== lemma) return []
+    const usable = array(entry.senses).map(object).filter(sense =>
+      !array(sense.tags).some(tag => ['obsolete', 'archaic', 'form-of'].includes(text(tag))) && array(sense.glosses).some(gloss => text(gloss)))
     const credit = wiktionaryCredit(lemma)
-    const exampleText = sense ? usageExample(sense) : ''
-    return {
-      id, lemma, partOfSpeech: text(entry.pos), meaningZh, definition, phonetic, exampleText, exampleTranslation: '',
-      enrichment: { lemma, entryId: id, pronunciation, sources: {
-        definition: credit,
-        ...(exampleText ? { exampleText: credit } : {}),
-        ...(meaningZh ? { meaningZh: credit } : {}),
-        ...(phonetic ? { phonetic: credit } : {}),
-      } },
-    } satisfies LookupEntry
-  }).filter((entry): entry is LookupEntry => entry !== null).slice(0, 8)
+    return usable.map((sense, senseIndex): LookupEntry => {
+      const definition = array(sense.glosses).map(text).filter(Boolean).at(-1)?.slice(0, 1000) ?? ''
+      // Entry-wide translations may combine unrelated senses. Only use them
+      // for a single-sense entry; otherwise translate each definition separately.
+      const translations = array(sense.translations).length ? array(sense.translations) : usable.length === 1 ? array(entry.translations) : []
+      const meanings = translations.map(object).filter(t => ['zh', 'cmn'].includes(text(t.lang_code)) && /[\u3400-\u9fff]/.test(text(t.word)))
+        .map(t => text(t.word).split('/').at(-1)?.trim() ?? '').filter(Boolean)
+      const meaningZh = [...new Set(meanings)].slice(0, 5).join('；').slice(0, 500)
+      const id = `wiktionary:${lemma}:${text(entry.pos)}:${index}${senseIndex ? `:sense:${senseIndex}` : ''}`
+      const pronunciation = selectPronunciation(entry.sounds, id)
+      const phonetic = pronunciation?.transcription ?? ''
+      const exampleText = usageExample(sense)
+      return { id, lemma, partOfSpeech: text(entry.pos), meaningZh, definition, phonetic, exampleText, exampleTranslation: '',
+        enrichment: { lemma, entryId: id, pronunciation, sources: { definition: credit, ...(exampleText ? { exampleText: credit } : {}),
+          ...(meaningZh ? { meaningZh: credit } : {}), ...(phonetic ? { phonetic: credit } : {}) } } }
+    }).sort((a, b) => Number(Boolean(b.exampleText)) - Number(Boolean(a.exampleText)))
+  }).slice(0, 8)
 }
 
 export function kaikkiUrl(lemma: string): URL {

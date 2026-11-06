@@ -48,6 +48,17 @@ update public.words set content_source = 'dictionary', enrichment =
   '{"lemma":"meditate","entryId":"wiktionary:meditate:verb:0","sources":{"definition":{"name":"Wiktionary","licenseName":"CC BY-SA 4.0","url":"https://en.wiktionary.org/wiki/meditate"}}}'
   where lemma = 'meditate';
 select pg_temp.assert_true((select enrichment->'sources'->'definition'->>'licenseName' = 'CC BY-SA 4.0' from public.words), 'open-content credits persist');
+select pg_temp.assert_true((select senses = '[]'::jsonb from public.words), 'legacy words have empty additive senses');
+update public.words set part_of_speech = 'verb', senses = '[{"id":"one","partOfSpeech":"verb","definition":"To think quietly.","meaningZh":"冥想","exampleText":"I meditate daily.","exampleTranslation":"我每天冥想。","sources":{}}]' where lemma = 'meditate';
+select pg_temp.assert_true((select senses->0->>'exampleTranslation' = '我每天冥想。' from public.words), 'bilingual senses persist');
+update public.words set enrichment = jsonb_set(enrichment, '{wordForms}', '[{"lemma":"meditated","relation":"inflection","label":"past and past participle","partOfSpeech":"verb","source":{"name":"Merriam-Webster Learners Dictionary","url":"https://dictionaryapi.com/","exportable":false}}]') where lemma = 'meditate';
+select pg_temp.assert_true((select enrichment->'wordForms'->0->>'lemma' = 'meditated' from public.words), 'word forms persist with provenance');
+select pg_temp.expect_error($s$update public.words set enrichment = jsonb_set(enrichment, '{wordForms}', '{}') where lemma = 'meditate'$s$, '23514');
+select pg_temp.expect_error($s$update public.words set enrichment = jsonb_set(enrichment, '{wordForms}', '[{"lemma":"bad","relation":"unknown"}]') where lemma = 'meditate'$s$, '23514');
+select pg_temp.expect_error($s$update public.words set enrichment = jsonb_set(enrichment, '{wordForms}', (enrichment->'wordForms') || (enrichment->'wordForms')) where lemma = 'meditate'$s$, '23514');
+select pg_temp.expect_error($s$update public.words set senses = '{}' where lemma = 'meditate'$s$, '23514');
+select pg_temp.expect_error($s$update public.words set senses = '[{"id":"one"}]' where lemma = 'meditate'$s$, '23514');
+select pg_temp.expect_error($s$update public.words set senses = senses || senses where lemma = 'meditate'$s$, '23514');
 select pg_temp.expect_error($s$update public.words set enrichment = '{}' where lemma = 'meditate'$s$, '23514');
 select pg_temp.expect_error($s$update public.words set enrichment = jsonb_set(enrichment, '{lemma}', '"another"') where lemma = 'meditate'$s$, '23514');
 select pg_temp.expect_error($s$update public.words set enrichment = null where lemma = 'meditate'$s$, '23514');
@@ -105,6 +116,7 @@ select pg_temp.expect_error($s$select public.submit_review(
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000002', true);
 select pg_temp.assert_true((select count(*) = 1 from public.words where lemma = 'forge'), 'B sees own word');
 select pg_temp.assert_true((select count(*) = 0 from public.words where lemma = 'meditate'), 'B cannot see A word');
+select pg_temp.assert_true((select count(*) = 0 from public.words where senses->0->>'id' = 'one'), 'B cannot see A bilingual senses');
 select pg_temp.assert_true((select count(*) = 0 from public.review_events), 'B cannot see A review history');
 select pg_temp.assert_true((select version = 0 from public.study_cards), 'B card untouched');
 set local role anon;

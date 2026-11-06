@@ -106,6 +106,9 @@ svg { flex-shrink: 0; }
 .hero-kicker i { background: #cbda99; width: 5px; height: 5px; border-radius: 50%; }
 .hero-panel h2 { font-size: clamp(18px, 1.65vw, 24px); font-weight: 500; letter-spacing: .2px; margin-bottom: 12px; }
 .hero-panel p { color: #acbd9e; font-size: 11px; line-height: 1.95; margin-bottom: 23px; }
+.hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.hero-add-word { color: #354d3b; background: #e8eee1; border-color: #e8eee1; padding: 12px 21px; box-shadow: 0 2px 5px #172c2026; }
+.hero-add-word:hover { background: #f3f7ee; border-color: #f3f7ee; }
 .hero-footnote { display: block; margin-top: 15px; color: #95aa87; font-size: 9px; }
 .hero-art { position: absolute; right: 6px; top: 20px; width: 240px; height: 245px; pointer-events: none; }
 .art-card { position: absolute; width: 154px; height: 188px; border-radius: 9px; }
@@ -285,6 +288,10 @@ dd { color: #687e56; text-align: right; }
 .review-card > .btn-soft { margin-top: 5px; }
 .reveal-button { margin-top: 37px; min-width: 230px; }
 .spelling-prompt { font-size: 27px; margin: 38px 0 34px; font-weight: 550; }
+.spelling-hints { width: 100%; margin: 28px 0; text-align: left; }
+.spelling-hint + .spelling-hint { border-top: 1px solid #edf0e6; margin-top: 20px; padding-top: 20px; }
+.spelling-hint .spelling-prompt { font-size: 23px; line-height: 1.5; margin: 12px 0; overflow-wrap: anywhere; }
+.spelling-english { margin-top: 12px; color: #78816d; }
 .answer-form { width: min(450px, 100%); }
 .answer-form input { text-align: center; font-size: 22px; padding: 16px; letter-spacing: 1px; }
 .answer-form p { margin: 12px 0 25px; font-size: 10px; }
@@ -462,3 +469,22 @@ dd { color: #687e56; text-align: right; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
 .pronunciation-picker { display: grid; gap: 0.65rem; padding: 1rem; border: 1px solid var(--border, #e3e7dc); border-radius: 12px; background: #f8faf5; }
 .pronunciation-picker .text-link { justify-self: start; }
+
+/* Separate meanings and bilingual learning controls. */
+.sense-list { display: grid; gap: 22px; margin-top: 22px; }
+.sense-content + .sense-content { border-top: 1px solid #e5e9df; padding-top: 22px; }
+.sense-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.sense-content > .detail-meaning { border-top: 0; padding-top: 0; margin-top: 16px; }
+.part-of-speech { color: #718269; font-style: italic; }
+.sentence-audio { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
+.sentence-audio button { display: inline-flex; align-items: center; gap: 5px; }
+.example-translation { display: block; margin-top: 10px; }
+.additional-sense { border-top: 1px solid #e5e9df; padding-top: 16px; display: grid; gap: 12px; }
+.additional-sense .sense-heading { justify-content: space-between; }
+.learning-toggle { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.learning-toggle input { width: 18px; height: 18px; accent-color: #507347; }
+.ai-completion { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* Dictionary relationships remain separate from sense content and schedules. */
+.word-forms { margin-block: 1rem; }
+.word-forms-list { display: grid; gap: .75rem; margin-top: .75rem; padding: 0; list-style: none; }
+.word-forms-list li { padding-block: .5rem; border-bottom: 1px solid var(--border, #e7e5e4); overflow-wrap: anywhere; }

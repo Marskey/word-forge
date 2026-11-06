@@ -1,4 +1,4 @@
-import type { WordEnrichment } from './content'
+import type { WordEnrichment, WordSense } from './content'
 
 export const cardTypes = ['recognition', 'spelling', 'listening'] as const
 export type CardType = typeof cardTypes[number]
@@ -14,14 +14,16 @@ export interface Word {
   exampleTranslation: string
   phonetic: string
   tags: string[]
-  contentSource: 'user' | 'dictionary'
+  contentSource: 'user' | 'dictionary' | 'ai' | 'mixed'
   enrichment?: WordEnrichment
+  partOfSpeech?: string
+  senses?: WordSense[]
   createdAt: string
   updatedAt: string
   archivedAt: string | null
 }
 
-export type WordDraft = Pick<Word, 'lemma' | 'meaningZh' | 'definition' | 'exampleText' | 'exampleTranslation' | 'phonetic' | 'tags' | 'enrichment'>
+export type WordDraft = Pick<Word, 'lemma' | 'meaningZh' | 'definition' | 'exampleText' | 'exampleTranslation' | 'phonetic' | 'tags' | 'enrichment' | 'partOfSpeech' | 'senses'>
 
 // Opaque JSON from the scheduler. Only the FSRS adapter interprets its contents.
 export type SchedulerState = Record<string, unknown>

@@ -2,6 +2,7 @@ import { mwProducts, type MerriamWebsterProduct, type PronunciationResult } from
 import { object, remoteText, UpstreamHttpError, type Fetcher } from './http.ts'
 import { kaikkiUrl, parseKaikki } from './providers/kaikki.ts'
 import { parseMerriamWebster } from './providers/merriam-webster.ts'
+import { parseMwHeadwords } from './providers/mw-content.ts'
 
 export interface PronunciationEnvironment { MERRIAM_WEBSTER_API_KEY?: string; MERRIAM_WEBSTER_DICTIONARY?: string }
 export async function handlePronunciation(request: Request, env: PronunciationEnvironment = {}, fetcher: Fetcher = fetch): Promise<Response> {
@@ -25,10 +26,12 @@ export async function handlePronunciation(request: Request, env: PronunciationEn
     // MW can reject an invalid/wrong-product key using HTTP 200 plain text.
     // Classify it before JSON parsing; never echo the raw upstream response.
     if (source === 'merriam-webster' && body && /invalid api key|not subscribed|unauthorized/i.test(body) && !body.trimStart().startsWith('[')) return authFailure()
-    const choices = !body ? [] : source === 'merriam-webster' ? parseMerriamWebster(JSON.parse(body), lemma, product) : parseKaikki(body, lemma)
+    const raw: unknown = source === 'merriam-webster' && body ? JSON.parse(body) : []
+    const choices = !body ? [] : source === 'merriam-webster' ? parseMerriamWebster(raw, lemma, product) : parseKaikki(body, lemma)
       .filter(entry => entry.enrichment.pronunciation)
       .map(entry => ({ id: entry.id, label: `${entry.partOfSpeech} · ${entry.phonetic || '仅录音'}`, pronunciation: entry.enrichment.pronunciation!, credit: entry.enrichment.sources.phonetic ?? entry.enrichment.sources.definition! }))
-    return json({ choices, warnings: choices.length ? [] : ['此来源没有找到可用读音；保留原标注，可切换来源或稍后重试。'] } satisfies PronunciationResult)
+    const headwords = source === 'merriam-webster' && !choices.length ? parseMwHeadwords(raw, lemma, product) : []
+    return json({ choices, headwords, warnings: choices.length ? [] : [headwords.length ? '此拼写未匹配独立读音，MW 返回了其他词头；可改查候选词，原标注未修改。' : '此来源没有找到可用读音；保留原标注，可切换来源或稍后重试。'] } satisfies PronunciationResult)
   } catch (error) {
     // Never include upstream URLs/errors: MW's credential is a query parameter.
     if (error instanceof UpstreamHttpError) {

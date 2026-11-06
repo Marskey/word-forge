@@ -2,7 +2,7 @@ import { mwProducts, type LookupResult, type MerriamWebsterProduct } from '../sr
 import { object, remoteText, text, type Fetcher } from './http.ts'
 import { kaikkiUrl, parseKaikki } from './providers/kaikki.ts'
 import { selectExample, tatoebaUrl } from './providers/tatoeba.ts'
-import { parseMwContent } from './providers/mw-content.ts'
+import { parseMwContent, parseMwHeadwords, parseMwWordForms } from './providers/mw-content.ts'
 import type { PronunciationEnvironment } from './pronunciation.ts'
 
 export interface LookupEnvironment extends PronunciationEnvironment { MERRIAM_WEBSTER_LEARNERS_API_KEY?: string }
@@ -10,14 +10,16 @@ export interface LookupEnvironment extends PronunciationEnvironment { MERRIAM_WE
 async function mwLookup(lemma: string, env: LookupEnvironment, fetcher: Fetcher, signal: AbortSignal) {
   const learnerKey = env.MERRIAM_WEBSTER_LEARNERS_API_KEY?.trim()
   const key = learnerKey || env.MERRIAM_WEBSTER_API_KEY?.trim()
-  if (!key) return []
+  if (!key) return { entries: [], wordForms: [], headwords: [] }
   const product = learnerKey ? 'learners' : env.MERRIAM_WEBSTER_DICTIONARY?.trim() || 'collegiate'
   if (!Object.hasOwn(mwProducts, product)) throw new Error('MW 产品配置无效，已尝试免费词典。')
   const url = new URL(`https://www.dictionaryapi.com/api/v3/references/${product}/json/${encodeURIComponent(lemma)}`)
   url.searchParams.set('key', key)
   const body = await remoteText(url, fetcher, signal)
   if (body && !body.trimStart().startsWith('[') && /invalid api key|not subscribed|unauthorized/i.test(body)) throw new Error('MW Key 无效或与所选词典产品不匹配，已尝试免费词典。')
-  return body ? parseMwContent(JSON.parse(body), lemma, product as MerriamWebsterProduct) : []
+  const raw: unknown = body ? JSON.parse(body) : []
+  const entries = parseMwContent(raw, lemma, product as MerriamWebsterProduct)
+  return { entries, wordForms: parseMwWordForms(raw, lemma, product as MerriamWebsterProduct), headwords: entries.length ? [] : parseMwHeadwords(raw, lemma, product as MerriamWebsterProduct) }
 }
 
 function json(value: object, status = 200): Response {
@@ -51,14 +53,20 @@ export async function handleLookup(request: Request, fetcher: Fetcher = fetch, e
   try {
     const warnings: string[] = []
     const openEntries = dictionary.status === 'fulfilled' ? dictionary.value : []
-    const mwEntries = mw.status === 'fulfilled' ? mw.value : []
+    const mwEntries = mw.status === 'fulfilled' ? mw.value.entries : []
+    const wordForms = mw.status === 'fulfilled' ? mw.value.wordForms : []
+    const headwords = mw.status === 'fulfilled' ? mw.value.headwords : []
     const entries = mwEntries.length ? mwEntries : openEntries
+    const learnerConfigured = Boolean(env.MERRIAM_WEBSTER_LEARNERS_API_KEY?.trim() || (env.MERRIAM_WEBSTER_API_KEY?.trim() && env.MERRIAM_WEBSTER_DICTIONARY?.trim() === 'learners'))
+    if (mwEntries.length && !learnerConfigured) warnings.push('尚未配置 Learners Key，暂用当前 MW 产品的释义；配置 MERRIAM_WEBSTER_LEARNERS_API_KEY 后重新查词可获取学习者释义。')
     if (mw.status === 'rejected') {
       // Never return upstream exception messages/URLs: the credential is in the URL.
-      warnings.push('Merriam-Webster 释义查询失败（请检查 Key 对应产品、额度或网络），已尝试免费词典。')
+      warnings.push(`${learnerConfigured ? 'Merriam-Webster Learners' : 'Merriam-Webster'} 释义查询失败（请检查 Key 对应产品、额度或网络），已尝试免费词典；缺少内容可用 DeepSeek 补全。`)
     }
-    if (!entries.length && (dictionary.status === 'rejected' || mw.status === 'rejected')) return json({ error: '词典暂时无法连接或查询超时，请重试；也可以手动填写。音标与发音可单独切换来源。' }, 502)
-    if (!entries.length) return json({ entries, warnings: ['没有找到可用的英语释义，请检查拼写，或手动添加。'] } satisfies LookupResult)
+    if (learnerConfigured && mw.status === 'fulfilled' && !mwEntries.length) warnings.push('Learners 未找到此拼写的独立释义，已尝试免费词典；词形关系会保留，缺少内容可用 DeepSeek 补全。')
+    if (!entries.length && !wordForms.length && !headwords.length && (dictionary.status === 'rejected' || mw.status === 'rejected')) return json({ error: '词典暂时无法连接或查询超时，请重试；也可以手动填写。音标与发音可单独切换来源。' }, 502)
+    if (!entries.length) return json({ entries, wordForms, headwords, warnings: [...warnings, headwords.length ? 'MW 返回了其他词头，可选择下方候选词重新查询释义及配套读音。' : '没有找到可用的英语释义，请检查拼写，或手动添加。'] } satisfies LookupResult)
+    for (const entry of entries) if (wordForms.length) entry.enrichment.wordForms = wordForms
     // Content choice does not change the pronunciation preference. Retain the
     // open provider's paired transcription/recording; MW selection is independent.
     if (mwEntries.length) for (const entry of entries) {
@@ -75,6 +83,9 @@ export async function handleLookup(request: Request, fetcher: Fetcher = fetch, e
     if (example) {
       for (const entry of entries) {
         if (entry.exampleText) continue
+        // A corpus sentence is not sense-disambiguated. Never attach the same
+        // independent example to several different meanings of one word.
+        if (entries.length > 1) continue
         entry.exampleText = example.text
         entry.exampleTranslation = example.translation
         entry.enrichment.sources.exampleText = { ...example.credit, note: '独立语料例句，未按本词义匹配，请核对用法。' }
@@ -84,14 +95,16 @@ export async function handleLookup(request: Request, fetcher: Fetcher = fetch, e
     if (entries.some(entry => !entry.exampleText)) warnings.push('部分词义暂未找到例句，请重试或补充；也可先收藏为待补全单词。')
     // Translate only missing Mandarin glosses, never user input/answers or an
     // entire dictionary article. Limit fallback requests for polysemous words.
-    const translations = await Promise.allSettled(entries.slice(0, 3).map(async entry => {
-      if (entry.meaningZh) return
-      entry.meaningZh = await translate(entry.definition, fetcher, signal)
-      entry.enrichment.sources.meaningZh = { name: 'MyMemory 自动翻译', url: 'https://mymemory.translated.net/', modified: false, ...(entry.enrichment.sources.definition?.exportable === false ? { exportable: false, note: '根据所选 Merriam-Webster 英文释义自动翻译。' } : {}) }
+    const translations = await Promise.allSettled(entries.slice(0, 8).map(async entry => {
+      const credit = (restricted: boolean) => ({ name: 'MyMemory 自动翻译', url: 'https://mymemory.translated.net/', modified: false, ...(restricted ? { exportable: false, note: '根据所选 Merriam-Webster 原文自动翻译。' } : {}) })
+      await Promise.all([
+        !entry.meaningZh ? translate(entry.definition, fetcher, signal).then(value => { entry.meaningZh = value; entry.enrichment.sources.meaningZh = credit(entry.enrichment.sources.definition?.exportable === false) }) : Promise.resolve(),
+        entry.exampleText && !entry.exampleTranslation ? translate(entry.exampleText, fetcher, signal).then(value => { entry.exampleTranslation = value; entry.enrichment.sources.exampleTranslation = credit(entry.enrichment.sources.exampleText?.exportable === false) }) : Promise.resolve(),
+      ])
     }))
     if (translations.some(t => t.status === 'rejected')) warnings.push('部分中文释义暂时无法自动补全，请重试或选择已有释义的词条。')
     if (!entries[0]?.phonetic) warnings.push('此词条暂无可确认的音标，保存时可以留空。')
-    return json({ entries, warnings } satisfies LookupResult)
+    return json({ entries, warnings, wordForms, headwords } satisfies LookupResult)
   } catch {
     return json({ error: '词典返回的数据暂时无法解析，请重试或手动填写。' }, 502)
   }

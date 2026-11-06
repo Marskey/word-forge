@@ -104,6 +104,9 @@ test('recognition never reveals meaning until requested', async ({ page }) => {
   await expect(page.getByText('冥想；沉思', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: '显示答案' }).click()
   await expect(page.getByRole('heading', { name: '冥想；沉思' })).toBeVisible()
+  await expect(page.getByText('To think quietly and deeply.', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: '展开简单英文释义' }).click()
+  await expect(page.getByText('To think quietly and deeply.', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: /Easy/ }).click()
   await expect(page.getByText('已保存 1 次复习')).toBeVisible()
 })
@@ -137,6 +140,9 @@ test('listening only plays on click, uses en-US and allows repetition without sh
   await page.getByRole('button', { name: '检查拼写' }).click()
   await expect(page.getByText('拼写正确，做得好！')).toBeVisible()
   await expect(page.getByRole('heading', { name: '冥想；沉思' })).toBeVisible()
+  await expect(page.getByText('To think quietly and deeply.', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: '展开简单英文释义' }).click()
+  await expect(page.getByText('To think quietly and deeply.', { exact: true })).toBeVisible()
 })
 
 test('audio errors are explicit and listening can be skipped without a review', async ({ page }) => {
@@ -164,7 +170,7 @@ test('archives and restores a word without deleting its cards', async ({ page })
   await page.getByRole('button', { name: '恢复到词库' }).click()
   await expect(page.getByRole('button', { name: '归档，暂停复习' })).toBeVisible()
   await page.goto('/study?mode=all')
-  await expect(page.getByRole('button', { name: '开始练习 · 3 张卡片' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '开始练习 · 1 张卡片' })).toBeVisible()
 })
 
 test('a storage failure retains the answer and safely retries the same review', async ({ page }) => {

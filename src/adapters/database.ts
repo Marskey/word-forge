@@ -83,7 +83,11 @@ export class LocalRepository {
       const existing = id ? await request(words.get(id)) as Word | undefined : undefined
       if (id && !existing) throw new Error('此单词已被删除，请刷新词库。')
       if (existing && expectedUpdatedAt && existing.updatedAt !== expectedUpdatedAt) throw new Error('此单词已在另一标签页修改，请关闭编辑窗口并重新打开。')
-      const word: Word = { ...draft, id: existing?.id ?? crypto.randomUUID(), contentSource: draft.enrichment ? 'dictionary' : 'user', createdAt: existing?.createdAt ?? now, updatedAt: now, archivedAt: existing?.archivedAt ?? null }
+      const credits = [...Object.values(draft.enrichment?.sources ?? {}), ...(draft.senses ?? []).flatMap(sense => Object.values(sense.sources))].filter(credit => credit !== undefined)
+      const hasAi = credits.some(credit => credit.name === 'DeepSeek AI 生成')
+      const hasDictionary = credits.some(credit => /Merriam-Webster|Wiktionary|Tatoeba/.test(credit.name))
+      const contentSource = hasAi ? hasDictionary ? 'mixed' : 'ai' : draft.enrichment ? 'dictionary' : 'user'
+      const word: Word = { ...existing, ...draft, id: existing?.id ?? crypto.randomUUID(), contentSource, createdAt: existing?.createdAt ?? now, updatedAt: now, archivedAt: existing?.archivedAt ?? null }
       await request(words.put(word))
       if (!existing) {
         for (const cardType of cardTypes) {

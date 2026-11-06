@@ -5,16 +5,28 @@ import { handleLookup, type LookupEnvironment } from './server/lookup.ts'
 import { handlePronunciation } from './server/pronunciation.ts'
 import { handleAudioDownload, type AudioDownloadEnvironment } from './server/audio-download.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { handleLearningContent, type DeepSeekEnvironment } from './server/learning-content.ts'
 
-function dictionaryApi(env: LookupEnvironment & AudioDownloadEnvironment): Plugin {
+function dictionaryApi(env: LookupEnvironment & AudioDownloadEnvironment & DeepSeekEnvironment): Plugin {
   function install(server: { middlewares: { use: (handler: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void } }) {
     server.middlewares.use((req, res, next) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
-      if (!['/api/dictionary', '/api/pronunciation', '/api/audio-download'].includes(url.pathname)) { next(); return }
+      if (!['/api/dictionary', '/api/pronunciation', '/api/audio-download', '/api/learning-content'].includes(url.pathname)) { next(); return }
       const controller = new AbortController()
       res.on('close', () => { if (!res.writableEnded) controller.abort() })
-      const request = new Request(url, { method: req.method, signal: controller.signal })
-      void (url.pathname === '/api/audio-download' ? handleAudioDownload(request, env) : url.pathname === '/api/pronunciation' ? handlePronunciation(request, env) : handleLookup(request, fetch, env)).then(async response => {
+      void (async () => {
+        const chunks: Buffer[] = []
+        let size = 0
+        if (req.method === 'POST' && url.pathname === '/api/learning-content') for await (const chunk of req) {
+          const data = Buffer.from(chunk)
+          size += data.byteLength
+          if (size > 32000) return Response.json({ error: '生成请求过大。' }, { status: 413 })
+          chunks.push(data)
+        }
+        const request = new Request(url, { method: req.method, signal: controller.signal,
+          ...(req.method === 'POST' ? { body: Buffer.concat(chunks), headers: { 'Content-Type': 'application/json' } } : {}) })
+        return url.pathname === '/api/learning-content' ? handleLearningContent(request, env) : url.pathname === '/api/audio-download' ? handleAudioDownload(request, env) : url.pathname === '/api/pronunciation' ? handlePronunciation(request, env) : handleLookup(request, fetch, env)
+      })().then(async response => {
         if (res.destroyed) return
         res.statusCode = response.status
         response.headers.forEach((value, key) => res.setHeader(key, value))
@@ -31,6 +43,6 @@ function dictionaryApi(env: LookupEnvironment & AudioDownloadEnvironment): Plugi
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [vue(), tailwindcss(), dictionaryApi(loadEnv(mode, process.cwd(), 'MERRIAM_WEBSTER_'))],
+  plugins: [vue(), tailwindcss(), dictionaryApi({ ...loadEnv(mode, process.cwd(), 'MERRIAM_WEBSTER_'), ...loadEnv(mode, process.cwd(), 'DEEPSEEK_') })],
   build: { target: 'es2022' },
 }))

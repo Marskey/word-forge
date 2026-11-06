@@ -4,11 +4,21 @@
 
 ## 当前自动查词（不需要账号）
 
-`npm run dev` 和 `npm run preview` 均在同源 `/api/dictionary?word=meditate` 提供服务端代理。无 Key 时英文词条发送给 Kaikki 与 Tatoeba；缺中文时向 MyMemory 发送简短定义。未使用付费 Key 或 AI。代理不会缓存响应，复习答案/进度仍仅保存在本机。
+`npm run dev` 和 `npm run preview` 均在同源 `/api/dictionary?word=meditate` 提供服务端代理。无 Key 时英文词条发送给 Kaikki 与 Tatoeba；缺中文时向 MyMemory 发送简短定义。另可配置 DeepSeek 补全双语内容，见下节。词典代理响应不缓存，复习答案/进度仍仅保存在本机。
 
 供应商不可用、网络受限或 MyMemory 配额耗尽时，显示部分结果和明确提示，可以重试或手动添加。并非每个词都有音标、中文或例句。免费默认读音是 Wiktionary IPA + 配套美式录音，可独立切换为 MW；英文解释和例句是主要必填内容，暂缺时可明确选择待补全收藏。
 
-生产须发布 `functions/api/dictionary.ts`、`functions/api/pronunciation.ts` 和 `functions/api/audio-download.ts`，不能仅托管 `dist`。目前尚未在 Cloudflare 实际部署。若面向公众开放，需另外配置请求限流/配额保护。
+生产须发布 `functions/api/dictionary.ts`、`functions/api/pronunciation.ts` 、`functions/api/audio-download.ts` 和 `functions/api/learning-content.ts`，不能仅托管 `dist`。目前尚未在 Cloudflare 实际部署。若面向公众开放，需另外配置请求限流/配额保护。
+
+## DeepSeek 双语内容补全（可选）
+
+1. 在 https://platform.deepseek.com/api_keys 创建自己的 API Key，并确认账号可调用 API。
+2. 在已有 `.env.local` 填写 `DEEPSEEK_API_KEY=你的Key`，保留原 MW 配置。模型由 `DEEPSEEK_MODEL` 指定，默认 `deepseek-chat`。不要加 `VITE_` 前缀。
+3. 终端 Ctrl+C 停止当前 Vite，再运行 `npm run dev`（预览同样需要重启）。在“数据与设置 → 中文优先与双语学习”刷新配置状态；“已配置”只说明服务器读取到变量，不代表真实鉴权已成功。
+4. 添加单词，查词后缺少内容会自动补全，或点击“DeepSeek 补全缺失内容”。失败显示配置/额度/网络提示，保留词典和个人输入。当前没有填写真实 Key，未实际调用用户的 DeepSeek 账号。
+5. Cloudflare Pages 对应生产/预览环境将 `DEEPSEEK_API_KEY` 设置为 Secret、`DEEPSEEK_MODEL` 设置为服务端变量，再重新部署。Wrangler 本地 Functions 使用未提交的 `.dev.vars`；不要在网页填写密钥。
+
+请求只含当前单词及词义内容，不含复习历史。缓存、来源、兼容和模型接口说明见 [多词义与 DeepSeek](bilingual-learning.md)。
 
 ## Phase 2：Supabase
 
@@ -18,7 +28,7 @@
 4. Authentication → Providers 开启 Email / Password；配置邮件确认和生产 SMTP。开发时优先保留确认流程，并检查收件箱。
 5. Authentication → URL Configuration：将生产 HTTPS 域名设为 Site URL，允许开发及密码重置回调，例如 `http://localhost:5173/**`；生产只允许自己的明确域名。
 6. 后续认证 UI 需要实现邮箱注册、登录、会话保持、退出、忘记密码及重置回调。当前版本不会读取上述变量或显示假登录入口。
-7. 按顺序应用 `supabase/migrations/` 中的 001、002 SQL 文件，可在新项目 SQL Editor 执行或后续使用 Supabase CLI。001 建立三张私人表、所有权外键、唯一约束、索引、RLS 和原子复习 RPC；002 为开放词典署名与配套录音信息预留 `enrichment`，不启用同步。`supabase/tests/bootstrap.sql` **只用于独立本地 PostgreSQL，不要在真实 Supabase 项目执行**。实际接入时还需用两个真实账号验证读取、写入、RPC、跨用户外键和事件不可变性。
+7. 按顺序应用 `supabase/migrations/` 中按文件名排序的全部四份 SQL 文件，可在新项目 SQL Editor 执行或后续使用 Supabase CLI。001 建立三张私人表、所有权外键、唯一约束、索引、RLS 和原子复习 RPC；`202611050002` 为开放词典署名与配套录音信息预留 `enrichment`；`202611060001` 增加独立双语词义和 AI/混合来源标识；`202611060002` 校验词形/派生词元数据，均不启用客户端同步。`supabase/tests/bootstrap.sql` **只用于独立本地 PostgreSQL，不要在真实 Supabase 项目执行**。实际接入时还需用两个真实账号验证读取、写入、RPC、跨用户外键和事件不可变性。
 8. 在线同步策略：服务端已确认记录为权威；词条逐项写入，卡片带预期 `version` 原子提交；事件 UUID 不变，重试去重。冲突拒绝旧版本并重取云端，不上传完整本地快照覆盖。
 9. 本地词库首次导入必须由用户确认目标账号，按规范化 lemma 去重，保留已存在的学习历史；为不同账号隔离本地缓存，退出时不能将上一账号的数据自动上传到下一账号。
 
@@ -34,7 +44,7 @@
 2. 本地复制 `.env.example` 为 `.env.local`，填写 `MERRIAM_WEBSTER_API_KEY=你的Key`，重启 `npm run dev`（预览同样需要重启）。Vite 只在服务器读取该变量，不使用 `VITE_` 前缀。不要提交 `.env.local`。部署时在 Cloudflare Pages 对应生产/预览环境设置同名 **Secret**，重新部署；Wrangler 本地 Functions 使用未提交的 `.dev.vars` 设置同名变量。
 3. 打开“数据与设置 → 默认音标与录音来源”，选择 Merriam-Webster；或在单词编辑器选择它。`/api/pronunciation?word=meditate&source=merriam-webster` 仅返回必要的读音数据；浏览器请求不包含 Key。没有 Key 返回 503 配置提示，凭据/网络失败不覆盖旧音标与录音。原中文、例句和 FSRS 状态保持不变。已实现读音适配；原 Key 实测属于 Learners，改为 learners 产品配置可成功返回 IPA 与录音；访问 Collegiate 被拒绝。内容接口现也读取该产品的一条简短释义及同词义例句，当前 Collegiate Key 已实测通过。
 4. MW 音标与真人录音必须成对取自同一 `prs` 对象，见 [发音来源规则](pronunciation.md)。查询失败、无结果、只有建议或缺录音时仍允许手动添加，播放回退要明确显示来源。
-5. API 响应 `no-store`，不保存完整 MW 响应/释义，音频默认仅在线播放。用户确认的一条简短释义/例句及读音用于本机个人学习；在导出授权明确前，备份剔除 MW 文字、修改后的摘录、相关译文及音标录音，其他开放内容/复习历史正常导出。免费配额不代表公开再分发许可，发布前核对账户条款及署名要求。
+5. API 响应 `no-store`，不保存完整 MW 响应/释义，音频默认仅在线播放。用户确认的少量简短释义/例句及读音用于本机个人学习；在导出授权明确前，备份剔除 MW 文字、修改后的摘录、相关译文/AI 衍生内容及音标录音，其他开放内容/复习历史正常导出。免费配额不代表公开再分发许可，发布前核对账户条款及署名要求。
 
 若页面提示 `mw-auth-failed`，说明 Key 已被服务器读取，但 MW 拒绝该凭据或产品权限。MW 可能以 HTTP 200、纯文本 `Invalid API key. Not subscribed for this reference.` 返回此错误，因此 HTTP 200 不等于鉴权成功。登录 Developer Center，确认 Key 对应 **Collegiate Dictionary**（不是 Thesaurus / Learners 等其他产品），替换 `.env.local` 中的值并重启。不要将 Key 发到聊天、截图或提交仓库。网络/DNS 错误和配额错误会分别显示，不再统一显示为超时。
 
@@ -52,9 +62,9 @@ MERRIAM_WEBSTER_LEARNERS_API_KEY=你的LearnersKey
 
 重启 `npm run dev`（终端 Ctrl+C 后再启动）。不要将 Key 填入网页或加 `VITE_` 前缀。Cloudflare 对应环境增加同名 Secret 后重新部署。只拥有 Learners 时也可只用主配置，将 `MERRIAM_WEBSTER_DICTIONARY` 设为 `learners`。
 
-解释/例句优先使用独立 Learners Key，缺此 Key 时使用主产品。失败或无词条回退免费词典并提示，不阻止本地复习；不会因换用解释来源而把音标与另一套录音混配。现有词条不会批量重写：编辑已有词，点击“重新查词”并保存，FSRS 记录保留。
+解释/例句优先使用独立 Learners Key，缺此 Key 时使用主产品并提示当前来源。失败或无词条回退免费词典并提示，不阻止本地复习；不会因换用解释来源而把音标与另一套录音混配。现有词条不会批量重写：编辑已有词，点击“重新查词”并保存，FSRS 记录保留。
 
-当前独立 Learners Key 未配置，尚未完成该 Key 的真实内容联调；适配器按官方文档结构编写并已做接口替身测试。详见 [内容来源](learning-content.md)。
+当前已检测到独立 Learners Key 变量非空；本轮实际请求因 DNS `ENOTFOUND` 失败，尚未确认该 Key 的真实鉴权或内容返回。适配器按官方文档结构编写并已做接口替身测试。详见 [内容来源](learning-content.md)。
 
 ## 离线录音配置
 

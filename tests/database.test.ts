@@ -111,7 +111,7 @@ describe('transactional local repository', () => {
     const state = await repo.snapshot()
     const backup = createBackup(state)
     const restored = JSON.parse(JSON.stringify(backup))
-    expect(restored).toMatchObject({ format: 'wordforge-backup', schemaVersion: 1, words: state.words, cards: state.cards, events: state.events })
+    expect(restored).toMatchObject({ format: 'wordforge-backup', schemaVersion: 2, words: state.words, cards: state.cards, events: state.events })
     expect(restored.cards[0].fsrsState).toHaveProperty('stabilityFast')
     expect(restored.events[0].schedulerLog).toHaveProperty('rating')
   })

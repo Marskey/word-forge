@@ -34,6 +34,26 @@ export interface WordEnrichment {
   entryId: string
   sources: Partial<Record<ContentField, SourceCredit>>
   pronunciation?: DictionaryPronunciation
+  wordForms?: DictionaryWordForm[]
+}
+
+export interface DictionaryWordForm {
+  lemma: string
+  relation: 'inflection' | 'derived' | 'base'
+  label: string
+  partOfSpeech: string
+  source: SourceCredit
+}
+
+export interface WordSense {
+  id: string
+  partOfSpeech: string
+  definition: string
+  meaningZh: string
+  exampleText: string
+  exampleTranslation: string
+  sources: Partial<Record<ContentField, SourceCredit>>
+  pronunciation?: DictionaryPronunciation
 }
 
 export interface LookupEntry {
@@ -51,6 +71,14 @@ export interface LookupEntry {
 export interface LookupResult {
   entries: LookupEntry[]
   warnings: string[]
+  wordForms?: DictionaryWordForm[]
+  headwords?: HeadwordSuggestion[]
+}
+
+// Search candidates are not confirmed inflection/family relationships.
+export interface HeadwordSuggestion {
+  lemma: string
+  source: SourceCredit
 }
 
 export interface PronunciationChoice {
@@ -62,6 +90,7 @@ export interface PronunciationChoice {
 export interface PronunciationResult {
   choices: PronunciationChoice[]
   warnings: string[]
+  headwords?: HeadwordSuggestion[]
 }
 
 export function notationLabel(pronunciation?: DictionaryPronunciation): string {

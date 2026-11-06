@@ -19,6 +19,7 @@ export class OnlineDictionaryProvider implements DictionaryProvider {
     const result = await response.json() as LookupResult & { error?: string }
     if (!response.ok) throw new Error(result.error || '查词失败，请重试或手动填写。')
     if (!Array.isArray(result.entries) || !Array.isArray(result.warnings)) throw new Error('词典返回格式异常，请重试。')
+    if (result.headwords !== undefined && !Array.isArray(result.headwords)) throw new Error('词典返回格式异常，请重试。')
     return result
   }
 }
@@ -34,5 +35,6 @@ export async function lookupPronunciation(word: string, source: PronunciationSou
   const result = await response.json() as PronunciationResult & { error?: string }
   if (!response.ok) throw new Error(result.error || '发音查询失败，请重试。')
   if (!Array.isArray(result.choices) || !Array.isArray(result.warnings)) throw new Error('发音来源返回格式异常。')
+  if (result.headwords !== undefined && !Array.isArray(result.headwords)) throw new Error('发音来源返回格式异常。')
   return result
 }

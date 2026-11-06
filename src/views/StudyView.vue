@@ -4,11 +4,13 @@ import { useRoute } from 'vue-router'
 import { useLibrary } from '../stores/library'
 import { cardTypes, modeLabels, type CardType, type Rating, type ReviewInput, type StudyCard, type Word } from '../domain/models'
 import { dueCards, isSpellingCorrect } from '../domain/learning'
-import { intervalLabel } from '../domain/format'
+import { formatDate, intervalLabel } from '../domain/format'
+import { buildStudyQueue } from '../domain/study-queue'
 import { schedulerAdapter } from '../adapters/scheduler'
 import { audio, preferredAudioInfo } from '../adapters/audio'
 import { pronunciationFor } from '../domain/content'
-import ContentCredit from '../components/ContentCredit.vue'
+import SenseContent from '../components/SenseContent.vue'
+import SpellingPrompt from '../components/SpellingPrompt.vue'
 import AppIcon from '../components/AppIcon.vue'
 import { useAudioCache } from '../stores/audio-cache'
 
@@ -47,7 +49,9 @@ let pendingSubmission: ReviewInput | null = null
 let audioGeneration = 0
 let alive = true
 const current = computed(() => queue.value[index.value])
-const available = computed(() => dueCards(store.data, store.now, selected.value === 'all' ? undefined : selected.value))
+const mixedPlan = computed(() => buildStudyQueue(store.data, store.now))
+const available = computed(() => selected.value === 'all' ? mixedPlan.value.cards : dueCards(store.data, store.now, selected.value))
+const waitingForSiblings = computed(() => selected.value === 'all' && !available.value.length && mixedPlan.value.coolingCount > 0)
 const finished = computed(() => started.value && !current.value)
 const ratings: { rating: Rating; en: string; zh: string }[] = [
   { rating: 1, en: 'Again', zh: '还没记住' }, { rating: 2, en: 'Hard', zh: '有点吃力' },
@@ -97,6 +101,7 @@ async function start() {
     index.value = 0
     complete.value = 0
     skipped.value = 0
+    if (!queue.value.length) { started.value = false; return }
     started.value = true
     await prepare()
   } catch (e) { error.value = e instanceof Error ? e.message : '无法开始复习，请重试。' }
@@ -176,17 +181,26 @@ watch(() => cache.revision, () => { if (current.value) void audio.prepare(pronun
 </script>
 
 <template>
-  <div class="page-heading"><div><p class="eyebrow">A LITTLE PRACTICE, A LASTING MEMORY</p><h1>专注复习</h1><p class="muted">每一次主动回想，都让记忆更深一点。</p></div><span class="tiny-badge"><AppIcon name="study" :size="14" />FSRS 独立调度</span></div>
+  <div class="page-heading"><div><p class="eyebrow">A LITTLE PRACTICE, A LASTING MEMORY</p><h1>专注复习</h1><p class="muted">每一次主动回想，都让记忆更深一点。</p></div></div>
   <div v-if="error" class="alert alert-error" role="alert">{{ error }}<button v-if="started" class="btn btn-soft" @click="started = false">返回选择，重新加载</button></div>
-  <section v-if="!started" class="panel study-setup"><span class="setup-symbol"><AppIcon name="target" :size="34" /></span><h2>今天，想练习哪种能力？</h2><p class="muted">只练习新卡片和已到期卡片，按 FSRS 安排逐步巩固。</p><div class="study-options"><button v-for="mode in (['all', ...cardTypes] as const)" :key="mode" :class="{ selected: selected === mode }" :aria-pressed="selected === mode" @click="selected = mode"><AppIcon :name="mode === 'all' ? 'study' : mode === 'recognition' ? 'book' : mode === 'spelling' ? 'keyboard' : 'headphones'" /><strong>{{ mode === 'all' ? '综合复习' : modeLabels[mode] }}</strong><small>{{ dueCards(store.data, store.now, mode === 'all' ? undefined : mode).length }} 张待学习</small></button></div><button class="btn btn-primary start-study" :disabled="!available.length" @click="start">{{ available.length ? `开始练习 · ${available.length} 张卡片` : '当前没有到期卡片' }}<AppIcon name="arrow" :size="18" /></button><RouterLink v-if="!available.length" to="/words" class="text-link">前往词库添加单词</RouterLink><p class="study-note">三种训练分别记录进度；答错后，先诚实记录，再巩固拼写。</p></section>
-  <section v-else-if="finished" class="panel study-finished"><span class="finish-check"><AppIcon name="check" :size="40" /></span><p class="eyebrow">EVERY REPETITION COUNTS</p><h2>{{ complete ? '又给记忆，多一点力量。' : '这轮练习结束了' }}</h2><p>已保存 {{ complete }} 次复习<span v-if="skipped">，跳过 {{ skipped }} 张卡片</span>。</p><p class="muted">下次复习已由 FSRS 安排。跳过的卡片仍保留原计划。</p><div class="flex justify-center flex-wrap gap-3"><RouterLink to="/" class="btn btn-primary">返回学习概览</RouterLink><button class="btn btn-outline" @click="started = false">重新选择训练</button></div><span class="text-xs muted">学习进度与复习记录已保存在此设备</span></section>
+  <section v-if="!started" class="panel study-setup">
+    <span class="setup-symbol"><AppIcon name="target" :size="34" /></span><h2>今天，想练习哪种能力？</h2><p class="muted">选一种方式，开始今天的练习。</p>
+    <div class="study-options"><button v-for="mode in (['all', ...cardTypes] as const)" :key="mode" :class="{ selected: selected === mode }" :aria-pressed="selected === mode" @click="selected = mode"><AppIcon :name="mode === 'all' ? 'study' : mode === 'recognition' ? 'book' : mode === 'spelling' ? 'keyboard' : 'headphones'" /><strong>{{ mode === 'all' ? '综合复习' : modeLabels[mode] }}</strong><small>{{ mode === 'all' ? mixedPlan.cards.length : dueCards(store.data, store.now, mode).length }} 张待学习</small></button></div>
+    <p v-if="waitingForSiblings && mixedPlan.nextUnlockAt" class="study-note" role="status">下次复习时间：{{ formatDate(mixedPlan.nextUnlockAt) }}。</p>
+    <button class="btn btn-primary start-study" :disabled="!available.length" @click="start">{{ available.length ? `开始练习 · ${available.length} 张卡片` : waitingForSiblings ? '稍后再来复习' : '当前没有到期卡片' }}<AppIcon name="arrow" :size="18" /></button>
+    <RouterLink v-if="!available.length && !waitingForSiblings" to="/words" class="text-link">前往词库添加单词</RouterLink>
+  </section>
+  <section v-else-if="finished" class="panel study-finished">
+    <span class="finish-check"><AppIcon name="check" :size="40" /></span><p class="eyebrow">EVERY REPETITION COUNTS</p><h2>{{ complete ? '又给记忆，多一点力量。' : '这轮练习结束了' }}</h2><p>已保存 {{ complete }} 次复习<span v-if="skipped">，跳过 {{ skipped }} 张卡片</span>。</p>
+    <div class="flex justify-center flex-wrap gap-3"><RouterLink to="/" class="btn btn-primary">返回学习概览</RouterLink><button class="btn btn-outline" @click="started = false">重新选择训练</button></div><span class="text-xs muted">学习进度与复习记录已保存在此设备</span>
+  </section>
   <div v-else-if="current" class="review-layout">
     <div class="review-progress"><span>{{ modeLabels[current.card.cardType] }}<small>{{ index + 1 }} / {{ queue.length }}</small></span><button class="text-link" :disabled="saving" @click="started = false; audio.stop()">结束本轮</button><div class="progress-track"><div :style="{ width: `${index / queue.length * 100}%` }" /></div></div>
     <section class="panel review-card" :class="{ 'answer-revealed': revealed }">
-      <span class="prompt-label">{{ current.card.cardType === 'recognition' ? '看到这个单词，你能想起它的含义吗？' : current.card.cardType === 'spelling' ? '根据中文释义，写出完整的英文单词' : '听一听，写下你听到的英文单词' }}</span>
+      <span class="prompt-label">{{ current.card.cardType === 'recognition' ? '看到这个单词，你能想起它的含义吗？' : current.card.cardType === 'spelling' ? '根据中文释义，写出完整的英文单词；需要时可展开简单英文释义' : '听一听，写下你听到的英文单词' }}</span>
       <template v-if="current.card.cardType === 'recognition'"><h2 class="review-lemma" lang="en">{{ current.word.lemma }}</h2><p v-if="current.word.phonetic" class="muted">{{ current.word.phonetic }}<small class="block text-xs">{{ current.word.enrichment?.sources.phonetic ? 'Wiktionary IPA · 发音来源见下方' : '手动录入，非系统语音配套标注' }}</small></p><button class="btn btn-soft" :disabled="playing || preparingAudio" @click="play"><AppIcon name="sound" :size="18" />{{ playing ? '播放中…' : '播放发音' }}</button><button v-if="!revealed" ref="firstAction" class="btn btn-primary reveal-button" @click="reveal">显示答案<AppIcon name="arrow" :size="18" /></button></template>
       <template v-else>
-        <h2 v-if="current.card.cardType === 'spelling'" class="spelling-prompt">{{ current.word.meaningZh }}</h2>
+        <template v-if="current.card.cardType === 'spelling'"><SpellingPrompt v-if="!revealed" :key="current.card.id" :word="current.word" /></template>
         <div v-else class="listening-prompt"><button ref="firstAction" class="listen-button" :disabled="playing || preparingAudio" aria-label="播放听写发音" @click="play"><AppIcon name="sound" :size="36" /></button><span>{{ playing ? '仔细听…' : heard ? '可以再次播放' : '点击播放美式发音' }}</span><label class="speech-rate">播放速度<select v-model.number="rate" aria-label="播放速度"><option :value="0.7">0.7× 慢速</option><option :value="1">1× 正常</option><option :value="1.2">1.2× 稍快</option></select></label></div>
         <form v-if="!revealed" class="answer-form" @submit.prevent="reveal"><label class="sr-only" for="spelling-answer">英文拼写</label><input id="spelling-answer" ref="input" v-model="answer" name="recall-input" lang="en" type="text" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="none" :spellcheck="false" :disabled="saving" placeholder="输入完整英文拼写" aria-describedby="answer-hint" maxlength="200" data-lpignore="true" data-1p-ignore="true" /><p id="answer-hint" class="muted text-xs">忽略首尾空格和大小写 · Enter 提交 · 不提供拼写提示</p><button type="submit" class="btn btn-primary" :disabled="!answer.trim() || (current.card.cardType === 'listening' && !heard)">检查拼写<AppIcon name="arrow" :size="18" /></button></form>
       </template>
@@ -194,8 +208,9 @@ watch(() => cache.revision, () => { if (current.value) void audio.prepare(pronun
       <p v-if="audioError" class="alert alert-error" role="alert">{{ audioError }}</p>
       <div v-if="revealed" class="answer-content" aria-live="polite">
         <div v-if="current.card.cardType !== 'recognition'" class="answer-verdict" :class="correct ? 'correct' : 'incorrect'"><AppIcon :name="correct ? 'check' : 'close'" :size="19" />{{ correct ? '拼写正确，做得好！' : '这次还没拼对，没关系，再巩固一次。' }}<span v-if="!correct" class="original-answer">你的答案：{{ originalAnswer }}</span></div>
-        <h2 v-if="current.card.cardType !== 'recognition'" class="correct-spelling" lang="en">{{ current.word.lemma }}</h2><h3 v-if="current.card.cardType !== 'spelling'" class="answer-meaning">{{ current.word.meaningZh }}</h3><ContentCredit :credit="current.word.enrichment?.sources.meaningZh" /><p v-if="current.word.definition" lang="en" class="muted">{{ current.word.definition }}</p><div v-if="current.word.exampleText" class="review-example"><p lang="en">{{ current.word.exampleText }}</p><span>{{ current.word.exampleTranslation }}</span><ContentCredit :credit="current.word.enrichment?.sources.exampleText" /><ContentCredit :credit="current.word.enrichment?.sources.exampleTranslation" /></div>
-        <button v-if="current.card.cardType !== 'recognition'" class="btn btn-soft" :disabled="playing || preparingAudio" @click="play"><AppIcon name="sound" :size="17" />{{ playing ? '播放中…' : '重听发音' }}</button>
+        <h2 v-if="current.card.cardType !== 'recognition'" class="correct-spelling" lang="en">{{ current.word.lemma }}</h2>
+        <button v-if="current.card.cardType === 'spelling'" class="btn btn-soft" :disabled="playing || preparingAudio" @click="play"><AppIcon name="sound" :size="17" />{{ playing ? '播放中…' : '播放发音' }}</button>
+        <SenseContent :key="current.word.id" :word="current.word" />
         <details v-if="correct === false" class="retry-details"><summary>再拼一遍，巩固记忆</summary><form class="retry-form" @submit.prevent="practiceAgain"><label class="sr-only" for="practice-input">再次练习拼写</label><input id="practice-input" v-model="practice" lang="en" autocomplete="off" autocorrect="off" autocapitalize="none" :spellcheck="false" placeholder="再试一次" maxlength="200" @input="practiceResult = null" /><button class="btn btn-outline" type="submit">检查</button><span v-if="practiceResult !== null" :class="practiceResult ? 'success-text' : 'error-text'" role="status">{{ practiceResult ? '这次拼对了！本次首次作答仍记录为失败。' : '再看看正确拼写，继续试试。' }}</span></form></details>
       </div>
     </section>
