@@ -98,9 +98,17 @@ export function notationLabel(pronunciation?: DictionaryPronunciation): string {
   return pronunciation?.notation === 'mw' ? 'Merriam-Webster 标注' : pronunciation?.notation === 'ipa' ? `IPA · Wiktionary${pronunciation.dialect === 'unspecified' ? ' · 美式变体未确认' : ''}` : '手动标注'
 }
 
-export function pronunciationFor(word: { lemma: string; phonetic: string; enrichment?: WordEnrichment }): DictionaryPronunciation | undefined {
+type PronouncedWord = { lemma: string; phonetic: string; enrichment?: WordEnrichment }
+
+export function phoneticLabel(word: PronouncedWord): string {
+  if (word.enrichment?.sources.phonetic?.name === 'DeepSeek AI 生成') return 'AI 参考标注 · MW 规则（非词典原文）'
+  return notationLabel(pronunciationFor(word))
+}
+
+export function pronunciationFor(word: PronouncedWord): DictionaryPronunciation | undefined {
   const pronunciation = word.enrichment?.pronunciation
   // A manually changed word/transcription cannot inherit an old recording.
-  if (word.enrichment?.lemma !== word.lemma || pronunciation?.transcription !== word.phonetic) return undefined
+  const aiReferenceWithAudio = word.enrichment?.sources.phonetic?.name === 'DeepSeek AI 生成' && pronunciation?.transcription === ''
+  if (word.enrichment?.lemma !== word.lemma || (pronunciation?.transcription !== word.phonetic && !aiReferenceWithAudio)) return undefined
   return pronunciation
 }

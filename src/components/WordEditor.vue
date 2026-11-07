@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Word } from '../domain/models'
 import type { ContentField, HeadwordSuggestion, LookupEntry, WordEnrichment, PronunciationChoice, WordSense } from '../domain/content'
-import { notationLabel, pronunciationFor } from '../domain/content'
+import { phoneticLabel, pronunciationFor } from '../domain/content'
 import { normalizeLemma } from '../domain/learning'
 import { dictionary } from '../adapters/dictionary'
 import { useLibrary } from '../stores/library'
@@ -11,9 +11,8 @@ import AudioButton from './AudioButton.vue'
 import ContentCredit from './ContentCredit.vue'
 import PronunciationPicker from './PronunciationPicker.vue'
 import WordForms from './WordForms.vue'
-import PronunciationHelp from './PronunciationHelp.vue'
 import HeadwordSuggestions from './HeadwordSuggestions.vue'
-import { senseFromEntry, sensesFor, senseTextFields } from '../domain/senses'
+import { isLegacyTranslation, needsAiCompletion, senseFromEntry, sensesFor, senseTextFields } from '../domain/senses'
 import { aiCapabilities, generateLearningContent, mergeGenerated, type AiCapabilities } from '../adapters/learning-content'
 
 const props = defineProps<{ word?: Word; initialLemma?: string }>()
@@ -67,7 +66,9 @@ const dialog = ref<HTMLDialogElement>()
 const first = ref<HTMLInputElement>()
 const duplicate = computed(() => store.data.words.find(w => w.lemma === normalizeLemma(lemma.value) && w.id !== props.word?.id))
 const missingContent = computed(() => [!definition.value.trim() ? '英文解释' : '', !exampleText.value.trim() ? '英文例句' : '', ...extraSenses.value.flatMap((sense, index) => [!sense.definition.trim() ? `词义 ${index + 2} 英文解释` : '', !sense.exampleText.trim() ? `词义 ${index + 2} 英文例句` : ''])].filter(Boolean))
+const hasLegacyTranslations = computed(() => [currentSense(), ...extraSenses.value].some(sense => senseTextFields.some(field => isLegacyTranslation(sense, field))))
 const pronunciation = computed(() => pronunciationFor({ lemma: normalizeLemma(lemma.value), phonetic: phonetic.value, enrichment: enrichment.value }))
+const phoneticSourceLabel = computed(() => phoneticLabel({ lemma: normalizeLemma(lemma.value), phonetic: phonetic.value, enrichment: enrichment.value }))
 let previousFocus: HTMLElement | null = null
 let timer: ReturnType<typeof setTimeout> | undefined
 let controller: AbortController | undefined
@@ -126,7 +127,7 @@ async function completeWithAi() {
   try {
     const current = [currentSense(), ...extraSenses.value]
     const contentFields = ['partOfSpeech', ...senseTextFields] as const
-    if (current.every(sense => contentFields.every(field => sense[field].trim()))) {
+    if (!current.some(needsAiCompletion)) {
       aiStatus.value = '当前词义内容已齐全，无需补全；未发送生成请求。'
       return
     }
@@ -144,7 +145,8 @@ async function completeWithAi() {
       : mergeGenerated([], result)
     const filled = merged.reduce((total, sense) => {
       const previous = latest.find(value => value.id === sense.id)
-      return total + contentFields.filter(field => !previous?.[field].trim() && sense[field].trim()).length
+      return total + contentFields.filter(field => sense[field].trim() && (!previous?.[field].trim()
+        || (field !== 'partOfSpeech' && isLegacyTranslation(previous, field) && sense.sources[field]?.name === 'DeepSeek AI 生成'))).length
     }, 0)
     if (merged[0]) { applySense(merged[0]); extraSenses.value = merged.slice(1) }
     aiStatus.value = filled
@@ -173,6 +175,16 @@ function applyPronunciation(choice: PronunciationChoice) {
   phonetic.value = choice.pronunciation.transcription
   enrichment.value.pronunciation = JSON.parse(JSON.stringify(choice.pronunciation)) as typeof choice.pronunciation
   enrichment.value.sources.phonetic = { ...choice.credit }
+  dirty.add('phonetic')
+  detailsVisible.value = true
+}
+
+function applyPhoneticReference(value: { transcription: string; credit: import('../domain/content').SourceCredit }) {
+  const word = normalizeLemma(lemma.value)
+  const audioOnly = pronunciation.value?.source === 'merriam-webster' && !pronunciation.value.transcription ? pronunciation.value : undefined
+  enrichment.value = { lemma: word, entryId: `ai-phonetic:${word}`, ...enrichment.value,
+    pronunciation: audioOnly, sources: { ...enrichment.value?.sources, phonetic: value.credit } }
+  phonetic.value = value.transcription
   dirty.add('phonetic')
   detailsVisible.value = true
 }
@@ -238,7 +250,7 @@ async function lookup() {
     if (requestId === generation) {
       loading.value = false
       const config = await loadAiConfig().catch(() => undefined)
-      if (requestId === generation && !headwords.value.length && config?.configured && [currentSense(), ...extraSenses.value].some(sense => senseTextFields.some(field => !sense[field].trim()))) void completeWithAi()
+      if (requestId === generation && !headwords.value.length && config?.configured && [currentSense(), ...extraSenses.value].some(needsAiCompletion)) void completeWithAi()
     }
   }
 }
@@ -335,15 +347,17 @@ async function save(allowIncomplete = false) {
       <label>英文单词 <span class="required">*</span><input ref="first" v-model="lemma" required maxlength="100" autocomplete="off" autocapitalize="none" autocorrect="off" :spellcheck="false" placeholder="例如 meditate，输入后自动查词" lang="en" @compositionstart="composing = true; cancelLookup()" @compositionend="composing = false" @keydown.enter.prevent="!composing && (detailsVisible ? save() : lookup())" /></label>
       <p v-if="duplicate" class="error-text">此单词已在词库中{{ duplicate.archivedAt ? '（已归档）' : '' }}，请编辑已有单词。</p>
       <HeadwordSuggestions :headwords="headwords" :disabled="loading || pronunciationLoading || saving" @select="lookupHeadword" />
-      <PronunciationPicker :lemma="lemma" :current="pronunciation" :revision="phoneticRevision" :automatic="!word && entries.length > 0" @apply="applyPronunciation" @busy="pronunciationLoading = $event" @headword="lookupHeadword" />
-      <PronunciationHelp :pronunciation="pronunciation" />
+      <PronunciationPicker :lemma="lemma" :current="pronunciation" :revision="phoneticRevision" :automatic="!word && !manual && (entries.length > 0 || !!enrichment?.wordForms?.length || enrichment?.sources.definition?.name === 'DeepSeek AI 生成')" :allow-automatic-reference="!word && phoneticRevision === 0" :ai-reference="enrichment?.sources.phonetic?.name === 'DeepSeek AI 生成'" @apply="applyPronunciation" @reference="applyPhoneticReference" @busy="pronunciationLoading = $event" @headword="lookupHeadword" />
       <template v-if="detailsVisible">
-        <label>发音标注 <span class="optional">{{ notationLabel(pronunciation) }}</span><input v-model="phonetic" maxlength="200" placeholder="有可用音标时自动填入" @input="edited('phonetic')" /><ContentCredit :credit="enrichment?.sources.phonetic" /></label>
+        <label>发音标注 <span class="optional">{{ phoneticSourceLabel }}</span><input v-model="phonetic" maxlength="200" placeholder="有可用音标时自动填入" @input="edited('phonetic')" /><ContentCredit :credit="enrichment?.sources.phonetic" /></label>
         <AudioButton v-if="enrichment" :text="normalizeLemma(lemma)" :pronunciation="pronunciation" label="试听发音" />
       </template>
       <div v-if="loading" role="status" class="lookup-status"><span class="lookup-spinner" />正在查找释义、音标和例句…</div>
-      <div class="ai-completion"><button type="button" class="btn btn-soft" :disabled="aiBusy || loading || saving || !lemma.trim() || !!duplicate" @click="completeWithAi">{{ aiBusy ? 'DeepSeek 正在补全…' : 'DeepSeek 补全缺失内容' }}</button><span class="settings-hint">{{ aiConfig?.configured ? '自动补齐缺失词义内容，保留词典原文和你的修改。' : '可选：填写服务器 DEEPSEEK_API_KEY 后启用。' }}</span></div>
-      <p v-if="aiStatus" role="status" class="settings-hint">{{ aiStatus }}</p>
+      <div class="ai-completion">
+        <button type="button" class="btn btn-soft" :disabled="aiBusy || loading || saving || !lemma.trim() || !!duplicate" @click="completeWithAi">{{ aiBusy ? 'DeepSeek 正在补全…' : hasLegacyTranslations ? 'DeepSeek 重新翻译' : 'DeepSeek 补全缺失内容' }}</button>
+        <span v-if="aiStatus" role="status" class="settings-hint">{{ aiStatus }}</span>
+        <span v-else class="settings-hint">{{ aiConfig?.configured ? (hasLegacyTranslations ? '替换旧的机器译文，保留你的修改。' : '补全中文释义与例句翻译，保留已有内容。') : '配置 DeepSeek 后自动翻译，也可手动填写。' }}</span>
+      </div>
       <p v-if="aiError" role="alert" class="error-text">{{ aiError }}</p>
       <WordForms :forms="enrichment?.wordForms" />
       <div v-if="lookupError" role="alert" class="lookup-message"><span>{{ lookupError }}</span><button type="button" class="text-link" :disabled="loading" @click="lookup">重新查询</button><button type="button" class="text-link" @click="manualMode">手动填写</button></div>
@@ -353,9 +367,9 @@ async function save(allowIncomplete = false) {
         <p class="settings-hint">词义 1 用作当前复习提示；其他常见词义分别保存，不合并成长文本。</p>
         <label>词性（Part of Speech）<input v-model="partOfSpeech" maxlength="80" placeholder="例如 verb、adjective、noun" lang="en" /></label>
         <label>简单英文解释 <span class="required">*</span><textarea v-model="definition" required maxlength="1000" rows="2" placeholder="查词后自动填入当前词义的英文解释" lang="en" @input="edited('definition')" /><ContentCredit :credit="enrichment?.sources.definition" /></label>
+        <label>中文核心释义 <span class="required">*</span><input v-model="meaningZh" required maxlength="500" placeholder="自动查询后填入，也可以修改" @input="edited('meaningZh')" /><ContentCredit :credit="enrichment?.sources.meaningZh" /></label>
         <label>英文例句 <span class="required">*</span><textarea v-model="exampleText" required maxlength="2000" rows="2" placeholder="查词后自动填入例句" lang="en" @input="edited('exampleText')" /><ContentCredit :credit="enrichment?.sources.exampleText" /></label>
         <label>例句翻译<input v-model="exampleTranslation" maxlength="2000" placeholder="有译文时自动填入" @input="edited('exampleTranslation')" /><ContentCredit :credit="enrichment?.sources.exampleTranslation" /></label>
-        <label>中文核心释义 <span class="required">*</span><input v-model="meaningZh" required maxlength="500" placeholder="自动查询后填入，也可以修改" @input="edited('meaningZh')" /><ContentCredit :credit="enrichment?.sources.meaningZh" /></label>
         <section v-for="(sense, index) in extraSenses" :key="sense.id" class="additional-sense">
           <div class="sense-heading"><h3>词义 {{ index + 2 }}</h3><button type="button" class="text-link" @click="extraSenses.splice(index, 1)">移除此词义</button></div>
           <label>词义 {{ index + 2 }} 词性<input v-model="sense.partOfSpeech" maxlength="80" lang="en" /></label>

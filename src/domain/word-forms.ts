@@ -16,4 +16,4 @@ export function validateWordForms(value: unknown): DictionaryWordForm[] {
   })
 }
 
-export const wordFormLabels = { inflection: '词形变化', derived: '派生 / 相关词', base: '原词' } as const
+export const wordFormLabels = { inflection: '词形变化', derived: '派生词', base: '基础词', related: '相关词' } as const

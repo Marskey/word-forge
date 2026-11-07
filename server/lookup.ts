@@ -1,5 +1,5 @@
 import { mwProducts, type LookupResult, type MerriamWebsterProduct } from '../src/domain/content.ts'
-import { object, remoteText, text, type Fetcher } from './http.ts'
+import { remoteText, type Fetcher } from './http.ts'
 import { kaikkiUrl, parseKaikki } from './providers/kaikki.ts'
 import { selectExample, tatoebaUrl } from './providers/tatoeba.ts'
 import { parseMwContent, parseMwHeadwords, parseMwWordForms } from './providers/mw-content.ts'
@@ -24,19 +24,6 @@ async function mwLookup(lemma: string, env: LookupEnvironment, fetcher: Fetcher,
 
 function json(value: object, status = 200): Response {
   return new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } })
-}
-
-async function translate(value: string, fetcher: Fetcher, signal: AbortSignal): Promise<string> {
-  const url = new URL('https://api.mymemory.translated.net/get')
-  // The public endpoint permits at most 500 UTF-8 bytes per segment.
-  let segment = value.slice(0, 250)
-  while (new TextEncoder().encode(segment).byteLength > 480) segment = segment.slice(0, -1)
-  url.search = new URLSearchParams({ q: segment, langpair: 'en|zh-CN' }).toString()
-  const raw = await remoteText(url, fetcher, signal, 200_000)
-  const data = object(JSON.parse(raw ?? '{}'))
-  const translated = text(object(data.responseData).translatedText)
-  if (Number(data.responseStatus) !== 200 || data.quotaFinished === true || !/[\u3400-\u9fff]/.test(translated)) throw new Error('Translation unavailable')
-  return translated.slice(0, 500)
 }
 
 export async function handleLookup(request: Request, fetcher: Fetcher = fetch, env: LookupEnvironment = {}): Promise<Response> {
@@ -93,16 +80,8 @@ export async function handleLookup(request: Request, fetcher: Fetcher = fetch, e
       }
     }
     if (entries.some(entry => !entry.exampleText)) warnings.push('部分词义暂未找到例句，请重试或补充；也可先收藏为待补全单词。')
-    // Translate only missing Mandarin glosses, never user input/answers or an
-    // entire dictionary article. Limit fallback requests for polysemous words.
-    const translations = await Promise.allSettled(entries.slice(0, 8).map(async entry => {
-      const credit = (restricted: boolean) => ({ name: 'MyMemory 自动翻译', url: 'https://mymemory.translated.net/', modified: false, ...(restricted ? { exportable: false, note: '根据所选 Merriam-Webster 原文自动翻译。' } : {}) })
-      await Promise.all([
-        !entry.meaningZh ? translate(entry.definition, fetcher, signal).then(value => { entry.meaningZh = value; entry.enrichment.sources.meaningZh = credit(entry.enrichment.sources.definition?.exportable === false) }) : Promise.resolve(),
-        entry.exampleText && !entry.exampleTranslation ? translate(entry.exampleText, fetcher, signal).then(value => { entry.exampleTranslation = value; entry.enrichment.sources.exampleTranslation = credit(entry.enrichment.sources.exampleText?.exportable === false) }) : Promise.resolve(),
-      ])
-    }))
-    if (translations.some(t => t.status === 'rejected')) warnings.push('部分中文释义暂时无法自动补全，请重试或选择已有释义的词条。')
+    // Keep dictionary/corpus translations only. The editor sends missing
+    // Chinese fields to DeepSeek together with the word and each sense.
     if (!entries[0]?.phonetic) warnings.push('此词条暂无可确认的音标，保存时可以留空。')
     return json({ entries, warnings, wordForms, headwords } satisfies LookupResult)
   } catch {

@@ -4,9 +4,9 @@
 
 ## 当前自动查词（不需要账号）
 
-`npm run dev` 和 `npm run preview` 均在同源 `/api/dictionary?word=meditate` 提供服务端代理。无 Key 时英文词条发送给 Kaikki 与 Tatoeba；缺中文时向 MyMemory 发送简短定义。另可配置 DeepSeek 补全双语内容，见下节。词典代理响应不缓存，复习答案/进度仍仅保存在本机。
+`npm run dev` 和 `npm run preview` 均在同源 `/api/dictionary?word=meditate` 提供服务端代理。无 Key 时英文词条发送给 Kaikki 与 Tatoeba；缺少中文释义和例句翻译时只调用已配置的 DeepSeek，见下节。不使用 MyMemory 或其他翻译服务。词典代理响应不缓存，复习答案/进度仍仅保存在本机。
 
-供应商不可用、网络受限或 MyMemory 配额耗尽时，显示部分结果和明确提示，可以重试或手动添加。并非每个词都有音标、中文或例句。免费默认读音是 Wiktionary IPA + 配套美式录音，可独立切换为 MW；英文解释和例句是主要必填内容，暂缺时可明确选择待补全收藏。
+供应商不可用、网络受限或 DeepSeek 额度不足时，显示部分结果和明确提示，可以重试或手动添加。并非每个词都有音标、中文或例句。免费默认读音是 Wiktionary IPA + 配套美式录音，可独立切换为 MW；英文解释和例句是主要必填内容，暂缺时可明确选择待补全收藏。
 
 生产须发布 `functions/api/dictionary.ts`、`functions/api/pronunciation.ts` 、`functions/api/audio-download.ts` 和 `functions/api/learning-content.ts`，不能仅托管 `dist`。目前尚未在 Cloudflare 实际部署。若面向公众开放，需另外配置请求限流/配额保护。
 
@@ -14,8 +14,8 @@
 
 1. 在 https://platform.deepseek.com/api_keys 创建自己的 API Key，并确认账号可调用 API。
 2. 在已有 `.env.local` 填写 `DEEPSEEK_API_KEY=你的Key`，保留原 MW 配置。模型由 `DEEPSEEK_MODEL` 指定，默认 `deepseek-chat`。不要加 `VITE_` 前缀。
-3. 终端 Ctrl+C 停止当前 Vite，再运行 `npm run dev`（预览同样需要重启）。在“数据与设置 → 中文优先与双语学习”刷新配置状态；“已配置”只说明服务器读取到变量，不代表真实鉴权已成功。
-4. 添加单词，查词后缺少内容会自动补全，或点击“DeepSeek 补全缺失内容”。失败显示配置/额度/网络提示，保留词典和个人输入。当前没有填写真实 Key，未实际调用用户的 DeepSeek 账号。
+3. 终端 Ctrl+C 停止当前 Vite，再运行 `npm run dev`（预览同样需要重启）。在“数据与设置 → DeepSeek 内容补全”刷新配置状态；“已配置”只说明服务器读取到变量，不代表真实鉴权已成功。
+4. 添加单词，查词后缺少内容会自动补全，或点击“DeepSeek 补全缺失内容”。失败显示配置/额度/网络提示，保留词典和个人输入。旧 MyMemory 译文可在编辑词条时点击“DeepSeek 重新翻译”后保存。真实调用取决于账号权限、额度、模型与网络，验证范围见 [验证记录](verification.md)。
 5. Cloudflare Pages 对应生产/预览环境将 `DEEPSEEK_API_KEY` 设置为 Secret、`DEEPSEEK_MODEL` 设置为服务端变量，再重新部署。Wrangler 本地 Functions 使用未提交的 `.dev.vars`；不要在网页填写密钥。
 
 请求只含当前单词及词义内容，不含复习历史。缓存、来源、兼容和模型接口说明见 [多词义与 DeepSeek](bilingual-learning.md)。

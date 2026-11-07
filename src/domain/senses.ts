@@ -1,4 +1,4 @@
-import { pronunciationFor, type LookupEntry, type WordSense } from './content'
+import { pronunciationFor, type ContentField, type LookupEntry, type WordSense } from './content'
 import type { WordDraft } from './models'
 
 export function senseFromEntry(entry: LookupEntry): WordSense {
@@ -33,3 +33,15 @@ export function validateSenses(value: unknown): WordSense[] {
 }
 
 export const senseTextFields = ['definition', 'meaningZh', 'exampleText', 'exampleTranslation'] as const
+
+// Old translations stay readable until a successful, explicitly saved edit.
+// A user's correction must never become eligible for automatic replacement.
+export function isLegacyTranslation(sense: WordSense, field: ContentField): boolean {
+  const source = sense.sources[field]
+  return (field === 'meaningZh' || field === 'exampleTranslation')
+    && source?.name === 'MyMemory 自动翻译' && !source.modified
+}
+
+export function needsAiCompletion(sense: WordSense): boolean {
+  return !sense.partOfSpeech.trim() || senseTextFields.some(field => !sense[field].trim() || isLegacyTranslation(sense, field))
+}

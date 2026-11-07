@@ -8,9 +8,10 @@ import { formatDate, intervalLabel } from '../domain/format'
 import { buildStudyQueue } from '../domain/study-queue'
 import { schedulerAdapter } from '../adapters/scheduler'
 import { audio, preferredAudioInfo } from '../adapters/audio'
-import { pronunciationFor } from '../domain/content'
+import { phoneticLabel, pronunciationFor } from '../domain/content'
 import SenseContent from '../components/SenseContent.vue'
 import SpellingPrompt from '../components/SpellingPrompt.vue'
+import WordFamily from '../components/WordFamily.vue'
 import AppIcon from '../components/AppIcon.vue'
 import { useAudioCache } from '../stores/audio-cache'
 
@@ -198,7 +199,7 @@ watch(() => cache.revision, () => { if (current.value) void audio.prepare(pronun
     <div class="review-progress"><span>{{ modeLabels[current.card.cardType] }}<small>{{ index + 1 }} / {{ queue.length }}</small></span><button class="text-link" :disabled="saving" @click="started = false; audio.stop()">结束本轮</button><div class="progress-track"><div :style="{ width: `${index / queue.length * 100}%` }" /></div></div>
     <section class="panel review-card" :class="{ 'answer-revealed': revealed }">
       <span class="prompt-label">{{ current.card.cardType === 'recognition' ? '看到这个单词，你能想起它的含义吗？' : current.card.cardType === 'spelling' ? '根据中文释义，写出完整的英文单词；需要时可展开简单英文释义' : '听一听，写下你听到的英文单词' }}</span>
-      <template v-if="current.card.cardType === 'recognition'"><h2 class="review-lemma" lang="en">{{ current.word.lemma }}</h2><p v-if="current.word.phonetic" class="muted">{{ current.word.phonetic }}<small class="block text-xs">{{ current.word.enrichment?.sources.phonetic ? 'Wiktionary IPA · 发音来源见下方' : '手动录入，非系统语音配套标注' }}</small></p><button class="btn btn-soft" :disabled="playing || preparingAudio" @click="play"><AppIcon name="sound" :size="18" />{{ playing ? '播放中…' : '播放发音' }}</button><button v-if="!revealed" ref="firstAction" class="btn btn-primary reveal-button" @click="reveal">显示答案<AppIcon name="arrow" :size="18" /></button></template>
+      <template v-if="current.card.cardType === 'recognition'"><h2 class="review-lemma" lang="en">{{ current.word.lemma }}</h2><p v-if="current.word.phonetic" class="muted">{{ current.word.phonetic }}<small class="block text-xs">{{ current.word.enrichment?.sources.phonetic ? phoneticLabel(current.word) + ' · 发音来源见下方' : '手动录入，非系统语音配套标注' }}</small></p><button class="btn btn-soft" :disabled="playing || preparingAudio" @click="play"><AppIcon name="sound" :size="18" />{{ playing ? '播放中…' : '播放发音' }}</button><button v-if="!revealed" ref="firstAction" class="btn btn-primary reveal-button" @click="reveal">显示答案<AppIcon name="arrow" :size="18" /></button></template>
       <template v-else>
         <template v-if="current.card.cardType === 'spelling'"><SpellingPrompt v-if="!revealed" :key="current.card.id" :word="current.word" /></template>
         <div v-else class="listening-prompt"><button ref="firstAction" class="listen-button" :disabled="playing || preparingAudio" aria-label="播放听写发音" @click="play"><AppIcon name="sound" :size="36" /></button><span>{{ playing ? '仔细听…' : heard ? '可以再次播放' : '点击播放美式发音' }}</span><label class="speech-rate">播放速度<select v-model.number="rate" aria-label="播放速度"><option :value="0.7">0.7× 慢速</option><option :value="1">1× 正常</option><option :value="1.2">1.2× 稍快</option></select></label></div>
@@ -209,8 +210,10 @@ watch(() => cache.revision, () => { if (current.value) void audio.prepare(pronun
       <div v-if="revealed" class="answer-content" aria-live="polite">
         <div v-if="current.card.cardType !== 'recognition'" class="answer-verdict" :class="correct ? 'correct' : 'incorrect'"><AppIcon :name="correct ? 'check' : 'close'" :size="19" />{{ correct ? '拼写正确，做得好！' : '这次还没拼对，没关系，再巩固一次。' }}<span v-if="!correct" class="original-answer">你的答案：{{ originalAnswer }}</span></div>
         <h2 v-if="current.card.cardType !== 'recognition'" class="correct-spelling" lang="en">{{ current.word.lemma }}</h2>
+        <p v-if="current.card.cardType !== 'recognition' && current.word.phonetic" class="muted">{{ current.word.phonetic }}<small class="block text-xs">{{ phoneticLabel(current.word) }}</small></p>
         <button v-if="current.card.cardType === 'spelling'" class="btn btn-soft" :disabled="playing || preparingAudio" @click="play"><AppIcon name="sound" :size="17" />{{ playing ? '播放中…' : '播放发音' }}</button>
         <SenseContent :key="current.word.id" :word="current.word" />
+        <WordFamily :key="current.card.id" :word="current.word" reviewing />
         <details v-if="correct === false" class="retry-details"><summary>再拼一遍，巩固记忆</summary><form class="retry-form" @submit.prevent="practiceAgain"><label class="sr-only" for="practice-input">再次练习拼写</label><input id="practice-input" v-model="practice" lang="en" autocomplete="off" autocorrect="off" autocapitalize="none" :spellcheck="false" placeholder="再试一次" maxlength="200" @input="practiceResult = null" /><button class="btn btn-outline" type="submit">检查</button><span v-if="practiceResult !== null" :class="practiceResult ? 'success-text' : 'error-text'" role="status">{{ practiceResult ? '这次拼对了！本次首次作答仍记录为失败。' : '再看看正确拼写，继续试试。' }}</span></form></details>
       </div>
     </section>

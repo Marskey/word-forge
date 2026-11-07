@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { lookupFixture } from '../tests/fixtures/dictionary'
 import type { DictionaryWordForm, LookupResult, SourceCredit } from '../src/domain/content'
+import type { Snapshot } from '../src/domain/models'
 
 const credit: SourceCredit = { name: 'Merriam-Webster Learners Dictionary', url: 'https://dictionaryapi.com/products/api-learners-dictionary', exportable: false }
 const forms: DictionaryWordForm[] = [
@@ -22,6 +23,24 @@ function fixture(lemma: string, product = 'Learners'): LookupResult {
 }
 async function setup(page: Page) {
   await page.route('**/api/learning-content?capabilities=1', route => route.fulfill({ json: { configured: false, model: 'deepseek-chat', promptVersion: 'v1' } }))
+}
+async function snapshot(page: Page): Promise<Snapshot> {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const opening = indexedDB.open('wordforge-v1', 1)
+      opening.onsuccess = () => resolve(opening.result)
+      opening.onerror = () => reject(opening.error)
+    })
+    try {
+      const tx = db.transaction(['words', 'cards', 'events'], 'readonly')
+      const records = await Promise.all(['words', 'cards', 'events'].map(store => new Promise<unknown[]>((resolve, reject) => {
+        const request = tx.objectStore(store).getAll()
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })))
+      return { words: records[0], cards: records[1], events: records[2] } as Snapshot
+    } finally { db.close() }
+  })
 }
 async function addBase(page: Page) {
   await page.goto('/words')
@@ -45,10 +64,10 @@ test('MW forms persist, related words look up their own Learners content and kee
   })
   await addBase(page)
   const baseUrl = page.url()
-  const region = page.getByRole('region', { name: '词形与派生词' })
+  const region = page.getByRole('region', { name: '词族参考' })
   await expect(region.getByText('past and past participle', { exact: true })).toBeVisible()
   await page.reload()
-  await expect(region.getByRole('button', { name: '学习 dedication', exact: true })).toBeVisible()
+  await expect(region.getByRole('button', { name: '单独收藏 dedication', exact: true })).toBeVisible()
   await expect(region.getByText(credit.name, { exact: true })).toHaveCount(3)
   await page.goto('/study?mode=spelling')
   await page.getByRole('button', { name: '开始练习' }).click()
@@ -57,7 +76,7 @@ test('MW forms persist, related words look up their own Learners content and kee
   await page.getByRole('button', { name: /Good/ }).click()
   await expect(page.getByText('已保存 1 次复习')).toBeVisible()
   await page.goto(baseUrl)
-  await region.getByRole('button', { name: '学习 dedicated', exact: true }).click()
+  await region.getByRole('button', { name: '单独收藏 dedicated', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByLabel('英文单词')).toHaveValue('dedicated')
   await expect(dialog.getByLabel('简单英文解释')).toHaveValue(fixture('dedicated').entries[0]!.definition)
@@ -68,10 +87,10 @@ test('MW forms persist, related words look up their own Learners content and kee
   await expect(page.getByRole('heading', { name: 'dedicated', exact: true })).toBeVisible()
   await expect(page.getByRole('article')).toHaveCount(3)
   await expect(page.getByRole('article').getByText('0 次', { exact: true })).toHaveCount(3)
-  await page.getByRole('button', { name: '学习 dedicate', exact: true }).click()
+  await page.getByRole('button', { name: '查看已收藏 dedicate', exact: true }).click()
   await expect(page).toHaveURL(baseUrl)
   await expect(page.getByRole('article').filter({ has: page.getByRole('heading', { name: '拼写训练' }) }).getByText('1 次')).toBeVisible()
-  await region.getByRole('button', { name: '学习 dedicated', exact: true }).click()
+  await region.getByRole('button', { name: '查看已收藏 dedicated', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'dedicated', exact: true })).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(lookups).toHaveLength(2)
@@ -129,4 +148,100 @@ test('refreshing an old Collegiate word replaces old dictionary senses with Lear
   await page.getByRole('region', { name: '词义 2', exact: true }).getByRole('button', { name: '展开简单英文释义' }).click()
   await expect(page.getByText('My personal learning note.', { exact: true })).toBeVisible()
   await expect(page.getByText(credit.name, { exact: true }).first()).toBeVisible()
+})
+
+test('commuter is tested on its own; family references stay hidden until reveal and only explicitly saved words get cards', async ({ page }) => {
+  await setup(page)
+  const lookups: string[] = []
+  await page.route('**/api/dictionary?**', route => {
+    const lemma = new URL(route.request().url()).searchParams.get('word')!
+    lookups.push(lemma)
+    const commuter = lemma === 'commuter'
+    const result = fixture(lemma)
+    const entry = result.entries[0]!
+    entry.partOfSpeech = commuter ? 'noun' : 'verb'
+    entry.meaningZh = commuter ? '通勤者' : '通勤；往返于家和工作地点'
+    entry.definition = commuter ? 'A person who travels to work regularly.' : 'To travel regularly between home and work.'
+    entry.exampleText = commuter ? 'The train is full of commuters.' : 'I commute by bus.'
+    entry.exampleTranslation = commuter ? '火车上坐满了通勤者。' : '我坐公交上下班。'
+    result.wordForms = commuter ? [
+      { lemma: 'commute', relation: 'base', partOfSpeech: 'verb', label: '', source: credit },
+      { lemma: 'commuters', relation: 'inflection', partOfSpeech: 'noun', label: 'plural', source: credit },
+    ] : [] // The inverse link must remain useful even when this lookup omits forms.
+    entry.enrichment.wordForms = result.wordForms
+    return route.fulfill({ json: result })
+  })
+  await page.route('**/api/pronunciation?**', route => route.fulfill({ json: { choices: [], warnings: [] } }))
+  await page.goto('/words')
+  await page.getByRole('button', { name: '添加单词', exact: true }).first().click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('英文单词').fill('commuter')
+  await expect(dialog.getByLabel('中文核心释义')).toHaveValue('通勤者')
+  await expect(dialog.getByLabel('英文单词')).toHaveValue('commuter')
+  await expect(dialog.getByRole('region', { name: '词族参考' }).getByText('plural', { exact: true })).toBeVisible()
+  await dialog.getByRole('button', { name: '添加到词库' }).click()
+  await expect(dialog).not.toBeVisible()
+  const initial = await snapshot(page)
+  expect(initial.words.map(word => word.lemma)).toEqual(['commuter'])
+  expect(initial.cards).toHaveLength(3)
+  expect(initial.events).toHaveLength(0)
+  expect(lookups).toEqual(['commuter'])
+
+  const family = page.getByRole('region', { name: '词族参考' })
+  await page.goto('/study?mode=recognition')
+  await page.getByRole('button', { name: '开始练习' }).click()
+  await expect(family).toHaveCount(0)
+  await page.getByRole('button', { name: '显示答案', exact: true }).click()
+  await expect(family.getByText('commute', { exact: true })).toBeVisible()
+  await page.goto('/study?mode=listening')
+  await page.getByRole('button', { name: '开始练习' }).click()
+  await expect(family).toHaveCount(0)
+  await expect(page.getByText('commute', { exact: true })).toHaveCount(0)
+  await page.goto('/study?mode=spelling')
+  await page.getByRole('button', { name: '开始练习' }).click()
+  await expect(family).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '通勤者', exact: true })).toBeVisible()
+  await page.getByLabel('英文拼写', { exact: true }).fill('commute')
+  await page.getByRole('button', { name: '检查拼写' }).click()
+  await expect(page.getByText('这次还没拼对')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'commuter', exact: true })).toBeVisible()
+  await expect(family.getByRole('button', { name: '单独收藏 commute', exact: true })).toBeVisible()
+  await expect(family.getByRole('button', { name: '单独收藏 commuters', exact: true })).toBeVisible()
+  expect(await snapshot(page)).toEqual(initial)
+
+  await family.getByRole('button', { name: '单独收藏 commute', exact: true }).click()
+  await expect(dialog.getByLabel('简单英文解释')).toHaveValue('To travel regularly between home and work.')
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  expect(await snapshot(page)).toEqual(initial)
+  await family.getByRole('button', { name: '单独收藏 commute', exact: true }).click()
+  await expect(dialog.getByLabel('简单英文解释')).toHaveValue('To travel regularly between home and work.')
+  await dialog.getByRole('button', { name: '添加到词库' }).click()
+  await expect(dialog).not.toBeVisible()
+  await expect(page).toHaveURL(/\/study\?mode=spelling$/)
+  await expect(page.getByRole('heading', { name: 'commuter', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Good|Easy|Hard/ })).toHaveCount(0)
+  const collected = await snapshot(page)
+  expect(collected.words.map(word => word.lemma).sort()).toEqual(['commute', 'commuter'])
+  expect(collected.cards).toHaveLength(6)
+  expect(collected.cards.filter(card => card.wordId === initial.words[0]!.id)).toEqual(initial.cards)
+  expect(collected.events).toEqual([])
+
+  await family.getByRole('button', { name: '查看已收藏 commute', exact: true }).click()
+  const preview = page.getByRole('region', { name: '已收藏词参考' })
+  await expect(preview.getByRole('heading', { name: '通勤；往返于家和工作地点', exact: true })).toBeVisible()
+  await preview.getByRole('button', { name: '收起参考', exact: true }).click()
+  expect(await snapshot(page)).toEqual(collected)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByRole('button', { name: /Again/ }).click()
+  await expect(page.getByText('已保存 1 次复习')).toBeVisible()
+  const reviewed = await snapshot(page)
+  expect(reviewed.events).toHaveLength(1)
+  expect(reviewed.events[0]).toMatchObject({ answerText: 'commute', isCorrect: false, rating: 1 })
+  const base = reviewed.words.find(word => word.lemma === 'commute')!
+  expect(reviewed.cards.filter(card => card.wordId === base.id)).toEqual(collected.cards.filter(card => card.wordId === base.id))
+  await page.goto(`/words/${base.id}`)
+  await page.reload()
+  await expect(family.getByRole('button', { name: '查看已收藏 commuter', exact: true })).toBeVisible()
+  await expect(family.getByText('通勤者', { exact: true })).toBeVisible()
+  await expect(page.getByRole('article').getByText('0 次', { exact: true })).toHaveCount(3)
 })

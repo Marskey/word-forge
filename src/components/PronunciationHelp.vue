@@ -1,15 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
-import type { DictionaryPronunciation } from '../domain/content'
-import { notationLabel } from '../domain/content'
+import { nextTick, onBeforeUnmount, ref, useId } from 'vue'
 import AppIcon from './AppIcon.vue'
 
-const props = defineProps<{ pronunciation?: DictionaryPronunciation }>()
 const titleId = useId()
 const dialog = ref<HTMLDialogElement>()
 const trigger = ref<HTMLButtonElement>()
 const opened = ref(false)
-const current = computed(() => props.pronunciation ? notationLabel(props.pronunciation) : '')
 // NOAD examples checked against the user's Key to pronunciations, pp. 1–5.
 // These are sound comparisons, never conversions of a saved transcription.
 const vowels = [
@@ -50,11 +46,11 @@ onBeforeUnmount(close)
 </script>
 
 <template>
-  <button ref="trigger" type="button" class="text-link pronunciation-help-trigger" aria-haspopup="dialog" @click="open"><AppIcon name="help" :size="16" />音标帮助</button>
+  <button ref="trigger" type="button" class="icon-btn pronunciation-help-trigger" aria-label="音标帮助" title="音标帮助" aria-haspopup="dialog" @click="open"><AppIcon name="help" :size="18" /></button>
+  <Teleport to="body">
   <dialog ref="dialog" class="word-dialog pronunciation-help-dialog" :aria-labelledby="titleId" @cancel.stop.prevent="close" @close="closed">
     <div v-if="opened" class="pronunciation-help-content">
       <div class="pronunciation-help-heading"><h2 :id="titleId">音标与发音帮助</h2><button type="button" class="icon-btn" aria-label="关闭音标帮助" autofocus @click="close"><AppIcon name="close" /></button></div>
-      <p v-if="current" class="info-note">当前词条：{{ current }}。</p>
       <p>先看词条标注的体系，再对照例词理解声音。MW Collegiate / Intermediate 使用 MW 标注，MW Learners 和本应用的 Wiktionary 使用 IPA。</p>
       <p class="settings-hint">你提供的 PDF 使用 NOAD 重拼体系，并非 MW 专用音标表。下表将它们分列，方便对照；不会转换或更改词条已保存的音标与录音。</p>
       <section aria-label="音标符号对照">
@@ -80,15 +76,16 @@ onBeforeUnmount(close)
         <p><a class="text-link" href="/help/noad-pronunciation.pdf" target="_blank" rel="noopener noreferrer">查看你提供的 NOAD 原始 PDF（11 页）↗</a></p>
         <p class="settings-hint">发音部分在第 1–6 页；后续为词典缩写。KH、鼻化 N、œ 等外来语标记见原文。网页是中文速查说明，原 PDF 保留排版细节。</p>
         <p><a class="text-link" href="https://www.merriam-webster.com/help/pronunciation-key" target="_blank" rel="noopener noreferrer">Merriam-Webster 官方发音表 ↗</a></p>
-        <p class="settings-hint">要听目标单词，请关闭帮助后使用“试听发音”。以界面显示的实际音频来源为准，系统语音不保证与词典标注完全一致。</p>
+        <p class="settings-hint">单词发音可在单词详情中播放，以界面显示的实际音频来源为准。</p>
       </section>
-      <button type="button" class="btn btn-primary" @click="close">返回单词</button>
+      <button type="button" class="btn btn-primary" @click="close">关闭帮助</button>
     </div>
   </dialog>
+  </Teleport>
 </template>
 
 <style scoped>
-.pronunciation-help-trigger { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; }
+.pronunciation-help-trigger { flex-shrink: 0; width: 28px; height: 32px; color: #839478; }
 .pronunciation-help-dialog { width: min(760px, calc(100vw - 30px)); }
 .pronunciation-help-content { padding: 24px; display: flex; flex-direction: column; gap: 16px; font-size: 14px; line-height: 1.8; }
 .pronunciation-help-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -105,6 +102,7 @@ td.guide-symbol { white-space: nowrap; }
 ul { padding-left: 22px; list-style: disc; }
 li + li { margin-top: 8px; }
 @media (max-width: 600px) {
+  .pronunciation-help-trigger { width: 32px; height: 36px; }
   .pronunciation-help-content { padding: 20px 16px; font-size: 13px; }
   th, td { padding: 7px 6px; }
   .guide-symbol { font-size: 16px; }

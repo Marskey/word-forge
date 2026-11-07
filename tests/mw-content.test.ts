@@ -16,7 +16,7 @@ const fakeLookup = (mw: unknown = sample, open: unknown = rawMeditate) => vi.fn<
   if (url.hostname === 'www.dictionaryapi.com') return typeof mw === 'string' ? new Response(mw) : Response.json(mw)
   if (url.hostname === 'kaikki.org') return open === null ? new Response('unavailable', { status: 503 }) : Response.json(open)
   if (url.hostname === 'api.tatoeba.org') return Response.json(rawSentences)
-  return Response.json({ responseStatus: 200, responseData: { translatedText: '沉思或反思' } })
+  throw new Error(`Unexpected provider: ${url.hostname}`)
 })
 
 describe('dictionary English explanations and sense examples', () => {
@@ -59,9 +59,10 @@ describe('learning content API source selection', () => {
     const fake = fakeLookup()
     const response = await handleLookup(request(), fake, { MERRIAM_WEBSTER_API_KEY: 'primary-secret' })
     const result = await response.json()
-    expect(result.entries[0]).toMatchObject({ definition: 'to engage in contemplation or reflection', exampleText: 'He meditated long and hard before announcing his decision.', meaningZh: '沉思或反思', phonetic: rawMeditate.sounds[0]!.ipa })
+    expect(result.entries[0]).toMatchObject({ definition: 'to engage in contemplation or reflection', exampleText: 'He meditated long and hard before announcing his decision.', meaningZh: '', exampleTranslation: '', phonetic: rawMeditate.sounds[0]!.ipa })
     expect(result.entries[0].enrichment.pronunciation.source).toBe('wiktionary')
-    expect(result.entries[0].enrichment.sources.meaningZh.exportable).toBe(false)
+    expect(result.entries[0].enrichment.sources.meaningZh).toBeUndefined()
+    expect(fake.mock.calls.map(([input]) => new URL(String(input)).hostname).sort()).toEqual(['api.tatoeba.org', 'kaikki.org', 'www.dictionaryapi.com'])
     expect(result.entries[1].exampleText).toBe('')
     expect(result.entries[1].enrichment.sources.exampleText).toBeUndefined() // Never reuse a corpus example across unrelated meanings.
     expect(response.headers.get('cache-control')).toBe('no-store')
@@ -100,7 +101,8 @@ describe('learning content API source selection', () => {
   it('does not replace a matched dictionary example with an unrelated Tatoeba sentence/translation', async () => {
     const open = { ...rawMeditate, senses: [{ glosses: ['To think deeply.'], examples: [{ type: 'example', text: 'I meditate quietly.' }] }] }
     const result = await (await handleLookup(request(), fakeLookup([], open))).json()
-    expect(result.entries[0]).toMatchObject({ exampleText: 'I meditate quietly.', exampleTranslation: '沉思或反思', enrichment: { sources: { exampleText: { name: 'Wiktionary（经 Kaikki）' }, exampleTranslation: { name: 'MyMemory 自动翻译' } } } })
+    expect(result.entries[0]).toMatchObject({ exampleText: 'I meditate quietly.', exampleTranslation: '', enrichment: { sources: { exampleText: { name: 'Wiktionary（经 Kaikki）' } } } })
+    expect(result.entries[0].enrichment.sources.exampleTranslation).toBeUndefined()
   })
   it('omits proprietary excerpts and their translated/edited derivatives from backups without mutating local data', () => {
     const entry = parseMwContent(sample, 'meditate', 'collegiate')[0]!

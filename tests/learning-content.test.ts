@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { handleLearningContent, type GeneratedSense } from '../server/learning-content'
-import { generateLearningContent, mergeGenerated } from '../src/adapters/learning-content'
-import { sensesFor } from '../src/domain/senses'
+import { generateLearningContent, generateMwPhonetic, mergeGenerated } from '../src/adapters/learning-content'
+import { needsAiCompletion, sensesFor } from '../src/domain/senses'
 import { LocalRepository } from '../src/adapters/database'
 import { createBackup } from '../src/adapters/backup'
 import type { WordSense } from '../src/domain/content'
@@ -22,6 +22,7 @@ describe('DeepSeek server boundary', () => {
       expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer private-test-key')
       const payload = JSON.parse(String(init?.body))
       expect(payload.response_format).toEqual({ type: 'json_object' })
+      expect(payload.thinking).toEqual({ type: 'disabled' })
       expect(payload.model).toBe('test-model')
       expect(String(init?.body)).not.toContain('private-test-key')
       return completion()
@@ -53,12 +54,12 @@ describe('DeepSeek server boundary', () => {
   })
   it('does not cache failures, truncated generations or wrong-sense outputs and allows retry', async () => {
     const input = seeds().map(sense => ({ ...sense, definition: sense.definition + ' Retry test.' }))
-    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(completion(generated, 'length')).mockResolvedValueOnce(completion([{ ...generated[0]!, id: 'wrong' }])).mockResolvedValueOnce(completion())
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(completion(generated, 'length')).mockResolvedValueOnce(completion(generated, 'length')).mockResolvedValueOnce(completion([{ ...generated[0]!, id: 'wrong' }])).mockResolvedValueOnce(completion())
     const env = { DEEPSEEK_API_KEY: 'key' }
     expect((await handleLearningContent(request(input), env, fake)).status).toBe(502)
     expect((await handleLearningContent(request(input), env, fake)).status).toBe(502)
     expect((await handleLearningContent(request(input), env, fake)).status).toBe(200)
-    expect(fake).toHaveBeenCalledTimes(3)
+    expect(fake).toHaveBeenCalledTimes(4)
   })
   it('does not echo network exceptions, credentials or provider error bodies', async () => {
     const fake = vi.fn<typeof fetch>(async () => { throw new Error('DeepSeek secret-key-in-error') })
@@ -94,6 +95,66 @@ describe('generated learning material and compatibility', () => {
     expect(result[1]!.sources.exampleText?.name).toBe('DeepSeek AI 生成')
     expect(result.map(sense => sense.id)).toEqual(['devoted', 'specific-purpose'])
     expect(original[1]!.exampleText).toBe('')
+  })
+  it('retranslates untouched legacy Chinese without sending old mistranslations, and caches the result', async () => {
+    const legacy = { name: 'MyMemory 自动翻译', url: 'https://mymemory.translated.net/' }
+    const input: WordSense[] = generated.map(sense => ({ ...sense, meaningZh: '旧的错误意思', exampleTranslation: '旧的错误译文',
+      sources: { meaningZh: legacy, exampleTranslation: legacy, definition: { name: 'Merriam-Webster Learners Dictionary', url: 'https://dictionaryapi.com/', exportable: false } } }))
+    const before = structuredClone(input)
+    const config = { configured: true, model: 'translation-test-model', promptVersion: 'translation-test-v1' }
+    const result = { senses: [...generated].reverse(), model: config.model, promptVersion: config.promptVersion }
+    const fake = vi.fn<typeof fetch>(async () => Response.json(result))
+    vi.stubGlobal('fetch', fake)
+    expect(input.every(needsAiCompletion)).toBe(true)
+    await generateLearningContent('dedicated', input, config)
+    const sent = JSON.parse(String(fake.mock.calls[0]![1]!.body))
+    expect(sent.senses.map((sense: GeneratedSense) => [sense.meaningZh, sense.exampleTranslation])).toEqual([['', ''], ['', '']])
+    expect(sent.senses.map((sense: GeneratedSense) => sense.definition)).toEqual(generated.map(sense => sense.definition))
+    expect(sent.lemma).toBe('dedicated')
+    const merged = mergeGenerated(input, result, before)
+    expect(merged.map(sense => sense.meaningZh)).toEqual(generated.map(sense => sense.meaningZh))
+    expect(merged.map(sense => sense.exampleTranslation)).toEqual(generated.map(sense => sense.exampleTranslation))
+    expect(merged[0]!.sources.meaningZh).toMatchObject({ name: 'DeepSeek AI 生成', exportable: false })
+    expect(merged[1]!.sources.exampleTranslation).toMatchObject({ name: 'DeepSeek AI 生成', exportable: false })
+    expect(merged.some(needsAiCompletion)).toBe(false)
+    expect(input).toEqual(before)
+    await generateLearningContent('dedicated', structuredClone(input), config)
+    expect(fake).toHaveBeenCalledTimes(1)
+  })
+  it('preserves personal and dictionary translations, including legacy translations edited during a request', async () => {
+    const legacy = { name: 'MyMemory 自动翻译', url: 'https://mymemory.translated.net/' }
+    const input: WordSense[] = generated.map(sense => ({ ...sense, meaningZh: '自己的释义', exampleTranslation: '词典的译文',
+      sources: { meaningZh: { ...legacy, modified: true }, exampleTranslation: { name: 'Wiktionary', url: 'https://en.wiktionary.org/' } } }))
+    const fake = vi.fn<typeof fetch>(async () => Response.json({ senses: generated, model: 'protected-translations', promptVersion: 'v1' }))
+    vi.stubGlobal('fetch', fake)
+    await generateLearningContent('dedicated', input, { configured: true, model: 'protected-translations', promptVersion: 'v1' })
+    expect(JSON.parse(String(fake.mock.calls[0]![1]!.body)).senses[0]).toMatchObject({ meaningZh: '自己的释义', exampleTranslation: '词典的译文' })
+    expect(input.some(needsAiCompletion)).toBe(false)
+    const result = { senses: generated, model: 'test', promptVersion: 'v1' }
+    expect(mergeGenerated(input, result, structuredClone(input))).toEqual(input)
+    const requested: WordSense[] = generated.map(sense => ({ ...sense, sources: { meaningZh: { ...legacy }, exampleTranslation: { ...legacy } } }))
+    const current = structuredClone(requested)
+    // Even typing then undoing to the same text establishes a personal edit.
+    current[0]!.sources.meaningZh!.modified = true
+    current[1]!.sources.exampleTranslation!.modified = true
+    const merged = mergeGenerated(current, result, requested)
+    expect(merged[0]!.sources.meaningZh).toEqual(current[0]!.sources.meaningZh)
+    expect(merged[1]!.sources.exampleTranslation).toEqual(current[1]!.sources.exampleTranslation)
+    expect(merged[0]!.sources.exampleTranslation?.name).toBe('DeepSeek AI 生成')
+    expect(merged[1]!.sources.meaningZh?.name).toBe('DeepSeek AI 生成')
+  })
+  it('keeps old translations on generation failure and rejects a mismatched English source on replacement', async () => {
+    const legacy = { name: 'MyMemory 自动翻译', url: 'https://mymemory.translated.net/' }
+    const input: WordSense[] = [{ ...generated[0]!, meaningZh: '旧的错误意思', exampleTranslation: '旧的错误译文', sources: { meaningZh: legacy, exampleTranslation: legacy } }]
+    const before = structuredClone(input)
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ error: 'DeepSeek 暂不可用' }, { status: 502 })))
+    await expect(generateLearningContent('dedicated', input, { configured: true, model: 'failed-translation', promptVersion: 'v1' })).rejects.toThrow('DeepSeek 暂不可用')
+    expect(input).toEqual(before)
+    const result = { senses: [{ ...generated[0]!, definition: 'Used for one particular purpose.', exampleText: 'Another sentence.' }], model: 'test', promptVersion: 'v1' }
+    expect(mergeGenerated(input, result, before)).toEqual(before)
+    const changed = structuredClone(input)
+    changed[0]!.definition = 'My revised definition.'
+    expect(mergeGenerated(changed, { ...result, senses: generated }, before)).toEqual(changed)
   })
   it('never attaches a generated translation to an example edited while generation was pending', () => {
     const requested = seeds()
@@ -147,5 +208,81 @@ describe('generated learning material and compatibility', () => {
       expect(exported.senses![1]!.exampleText).toBe('A dedicated server runs one game.')
       expect(word.senses![0]!.exampleText).toBe('She is a dedicated game developer.')
     } finally { await repo.close() }
+  })
+})
+
+describe('DeepSeek MW reference pronunciation', () => {
+  const phonetic = { lemma: 'commuter', notation: 'mw', transcription: 'kə-ˈmyü-tər' }
+  const phoneticRequest = () => new Request('https://wordforge.test/api/learning-content', { method: 'POST', body: JSON.stringify({ lemma: 'commuter', senses: [], task: 'mw-phonetic' }) })
+  const response = (value: unknown) => Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(value) } }] })
+  it('generates only a reference for the requested word, caches it and never returns invented audio or authority', async () => {
+    const fake = vi.fn<typeof fetch>(async (_input, init) => {
+      const body = JSON.parse(String(init?.body))
+      expect(body.messages[0].content).toContain('not IPA and not NOAD')
+      expect(JSON.parse(body.messages[1].content)).toEqual({ lemma: 'commuter' })
+      return response({ ...phonetic, audio: 'https://invented.test/commuter.mp3', source: 'Merriam-Webster' })
+    })
+    const env = { DEEPSEEK_API_KEY: 'hidden-key', DEEPSEEK_MODEL: 'phonetic-cache-test' }
+    const result = await (await handleLearningContent(phoneticRequest(), env, fake)).json()
+    expect(result.phonetic).toEqual(phonetic)
+    expect(result.senses).toEqual([])
+    expect(JSON.stringify(result)).not.toMatch(/invented|hidden-key|Merriam-Webster/)
+    await handleLearningContent(phoneticRequest(), env, fake)
+    expect(fake).toHaveBeenCalledTimes(1)
+  })
+  it('rejects IPA, a different word and a suffix-only or empty response; failed results can be retried', async () => {
+    const fake = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ ...phonetic, transcription: 'kəˈmjuːtɚ' }))
+      .mockResolvedValueOnce(response({ ...phonetic, lemma: 'commute' }))
+      .mockResolvedValueOnce(response({ ...phonetic, transcription: '-tər' }))
+      .mockResolvedValueOnce(response({ ...phonetic, transcription: '' }))
+      .mockResolvedValueOnce(response(phonetic))
+    const env = { DEEPSEEK_API_KEY: 'key', DEEPSEEK_MODEL: 'phonetic-retry-test' }
+    for (let i = 0; i < 4; i++) expect((await handleLearningContent(phoneticRequest(), env, fake)).status).toBe(502)
+    expect((await handleLearningContent(phoneticRequest(), env, fake)).status).toBe(200)
+    expect(fake).toHaveBeenCalledTimes(5)
+  })
+  it('persists validated references in the browser cache with separate model/task keys and explicit AI credits', async () => {
+    const fake = vi.fn<typeof fetch>(async () => Response.json({ senses: [], phonetic, model: 'reference-client', promptVersion: 'mw-v1' }))
+    vi.stubGlobal('fetch', fake)
+    const config = { configured: true, model: 'reference-client', promptVersion: 'mw-v1' }
+    const result = await generateMwPhonetic('commuter', config)
+    expect(result).toMatchObject({ ...phonetic, credit: { name: 'DeepSeek AI 生成', note: expect.stringContaining('非 MW 官方内容') } })
+    await generateMwPhonetic('commuter', config)
+    expect(fake).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String(fake.mock.calls[0]![1]!.body))).toEqual({ lemma: 'commuter', senses: [], task: 'mw-phonetic' })
+    await generateMwPhonetic('commuter', { ...config, model: 'reference-client-next' })
+    expect(fake).toHaveBeenCalledTimes(2)
+  })
+  it('retries a truncated phonetic response once with more room and caches only the complete result', async () => {
+    const fake = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ choices: [{ finish_reason: 'length', message: { content: '{"lemma":"commuter"', reasoning_content: 'private reasoning' } }] }))
+      .mockResolvedValueOnce(response(phonetic))
+    const env = { DEEPSEEK_API_KEY: 'key', DEEPSEEK_MODEL: 'phonetic-length-test' }
+    const result = await handleLearningContent(phoneticRequest(), env, fake)
+    expect(result.status).toBe(200)
+    expect((await result.json()).phonetic).toEqual(phonetic)
+    const payloads = fake.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+    expect(payloads).toHaveLength(2)
+    expect(payloads[0].max_tokens).toBeGreaterThan(300)
+    expect(payloads[1].max_tokens).toBeGreaterThan(payloads[0].max_tokens)
+    expect(payloads.every(payload => payload.thinking.type === 'disabled')).toBe(true)
+    expect(JSON.stringify(payloads)).not.toContain('private reasoning')
+    await handleLearningContent(phoneticRequest(), env, fake)
+    expect(fake).toHaveBeenCalledTimes(2)
+  })
+  it('retries blank JSON output but never accepts repeated truncation or provider filtering as a complete result', async () => {
+    const blank = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ choices: [{ finish_reason: 'stop', message: { content: '   ' } }] })).mockResolvedValueOnce(response(phonetic))
+    expect((await handleLearningContent(phoneticRequest(), { DEEPSEEK_API_KEY: 'key', DEEPSEEK_MODEL: 'phonetic-blank-test' }, blank)).status).toBe(200)
+    expect(blank).toHaveBeenCalledTimes(2)
+    const truncated = vi.fn<typeof fetch>(async () => Response.json({ choices: [{ finish_reason: 'length', message: { content: JSON.stringify(phonetic) } }] }))
+    const result = await handleLearningContent(phoneticRequest(), { DEEPSEEK_API_KEY: 'key', DEEPSEEK_MODEL: 'phonetic-exhausted-test' }, truncated)
+    expect(result.status).toBe(502)
+    expect(await result.json()).toMatchObject({ code: 'ai-output-truncated', error: expect.stringContaining('输出长度上限') })
+    expect(truncated).toHaveBeenCalledTimes(2)
+    const filtered = vi.fn<typeof fetch>(async () => Response.json({ choices: [{ finish_reason: 'content_filter', message: { content: '' } }] }))
+    const rejected = await handleLearningContent(phoneticRequest(), { DEEPSEEK_API_KEY: 'key', DEEPSEEK_MODEL: 'phonetic-filter-test' }, filtered)
+    expect(await rejected.json()).toMatchObject({ code: 'ai-content-filtered' })
+    expect(filtered).toHaveBeenCalledTimes(1)
   })
 })

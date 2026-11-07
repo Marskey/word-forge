@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useLibrary } from './stores/library'
 import AppIcon from './components/AppIcon.vue'
+import PronunciationHelp from './components/PronunciationHelp.vue'
 
 const store = useLibrary()
 const route = useRoute()
@@ -33,14 +34,14 @@ onBeforeUnmount(() => {
   <a href="#main" class="skip-link">跳到主要内容</a>
   <div class="app-shell">
     <aside class="sidebar">
-      <RouterLink to="/" class="brand" aria-label="WordForge 首页"><span class="brand-mark">w<span>f</span></span><div>WordForge<small>单词锻造所</small></div></RouterLink>
+      <div class="brand-row"><RouterLink to="/" class="brand" aria-label="WordForge 首页"><span class="brand-mark">w<span>f</span></span><div>WordForge<small>单词锻造所</small></div></RouterLink><PronunciationHelp /></div>
       <div class="sidebar-label">你的学习空间</div>
       <nav aria-label="主导航"><RouterLink v-for="item in nav" :key="item.to" :to="item.to" :class="{ 'nav-active': item.to === '/' ? route.path === '/' : route.path.startsWith(item.to) }"><AppIcon :name="item.icon" /><span>{{ item.title }}<small>{{ item.sub }}</small></span><span v-if="item.to === '/study' && store.due.length" class="nav-count">{{ store.due.length }}</span></RouterLink></nav>
       <div class="sidebar-note"><AppIcon name="leaf" :size="25" /><p>慢慢积累，<br />单词终会成为你的。</p><span>A little, every day.</span></div>
       <div class="local-profile"><span class="profile-avatar">W</span><div>个人学习空间<small><i />本地模式 · 无需登录</small></div></div>
     </aside>
     <div class="main-shell">
-      <header class="topbar"><div class="mobile-brand"><span class="brand-mark">wf</span><b>WordForge</b></div><div class="breadcrumb">我的学习空间<span>/</span><strong>{{ route.meta.title }}</strong></div><span class="save-status"><i :class="{ saving: store.saving }" />{{ store.saving ? '正在保存…' : '数据保存在此设备' }}</span></header>
+      <header class="topbar"><div class="mobile-brand"><span class="brand-mark">wf</span><b>WordForge</b><PronunciationHelp /></div><div class="breadcrumb">我的学习空间<span>/</span><strong>{{ route.meta.title }}</strong></div><span class="save-status"><i :class="{ saving: store.saving }" />{{ store.saving ? '正在保存…' : '数据保存在此设备' }}</span></header>
       <main id="main" class="main-content">
         <div v-if="!online" class="alert alert-info" role="status">当前没有网络。已打开的本地学习功能可继续使用；系统发音可能需要网络。</div>
         <div v-if="store.error" class="alert alert-error" role="alert"><span>{{ store.error }}</span><button class="btn btn-soft" @click="refresh">重新读取</button></div>

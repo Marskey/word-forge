@@ -12,7 +12,7 @@ const fetcher = (sentenceBody = JSON.stringify(rawSentences), dictionaryBody = J
   const url = new URL(String(input))
   if (url.hostname === 'kaikki.org') return new Response(dictionaryBody)
   if (url.hostname === 'api.tatoeba.org') return new Response(sentenceBody)
-  return Response.json({ responseStatus: 200, responseData: { translatedText: '安静地思考' } })
+  throw new Error(`Unexpected provider: ${url.hostname}`)
 })
 
 describe('automatic dictionary lookup', () => {
@@ -40,22 +40,23 @@ describe('automatic dictionary lookup', () => {
     expect(response.status).toBe(200)
     expect((await response.json()).entries[0].phonetic).toBeTruthy()
   })
-  it('uses an explicitly labeled automatic translation when the dictionary lacks Mandarin', async () => {
-    const result = await (await handleLookup(request(), fetcher(JSON.stringify(rawSentences), JSON.stringify({ ...rawMeditate, translations: [] })))).json()
-    expect(result.entries[0]).toMatchObject({ meaningZh: '安静地思考', enrichment: { sources: { meaningZh: { name: 'MyMemory 自动翻译' } } } })
+  it('leaves missing Chinese for DeepSeek without contacting MyMemory or another translator', async () => {
+    const fake = fetcher(JSON.stringify(rawSentences), JSON.stringify({ ...rawMeditate, translations: [] }))
+    const result = await (await handleLookup(request(), fake)).json()
+    expect(result.entries[0]).toMatchObject({ meaningZh: '', definition: 'To think quietly and deeply.', exampleTranslation: '我每天早晨冥想。' })
+    expect(result.entries[0].enrichment.sources.meaningZh).toBeUndefined()
+    expect(fake.mock.calls.map(([input]) => new URL(String(input)).hostname).sort()).toEqual(['api.tatoeba.org', 'kaikki.org'])
   })
-  it('never fills a quota error as the meaning', async () => {
-    const fake = vi.fn<typeof fetch>(async input => {
-      const host = new URL(String(input)).hostname
-      if (host === 'kaikki.org') return new Response(JSON.stringify({ ...rawMeditate, translations: [] }))
-      if (host === 'api.tatoeba.org') return Response.json(rawSentences)
-      return Response.json({ responseStatus: 403, quotaFinished: true, responseData: { translatedText: '限额已满' } })
-    })
+  it('leaves both translations empty when neither dictionary nor corpus supplies Chinese', async () => {
+    const sentences = { data: rawSentences.data.map(sentence => ({ ...sentence, translations: [] })) }
+    const fake = fetcher(JSON.stringify(sentences), JSON.stringify({ ...rawMeditate, translations: [] }))
     const response = await handleLookup(request(), fake)
     expect(response.status).toBe(200)
     const result = await response.json()
     expect(result.entries[0].meaningZh).toBe('')
-    expect(result.warnings.join('')).toContain('中文释义')
+    expect(result.entries[0].exampleTranslation).toBe('')
+    expect(result.entries[0].exampleText).toBe('I meditate every morning.')
+    expect(fake).toHaveBeenCalledTimes(2)
   })
   it('reports no result separately from upstream failure', async () => {
     const notFound = vi.fn<typeof fetch>(async () => new Response(null, { status: 404 }))

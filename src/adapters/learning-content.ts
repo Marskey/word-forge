@@ -1,6 +1,7 @@
 import type { LearningContentResult } from '../../server/learning-content'
 import type { WordSense } from '../domain/content'
-import { senseTextFields } from '../domain/senses'
+import { isLegacyTranslation, senseTextFields } from '../domain/senses'
+import { validMwReference } from '../domain/phonetic-reference'
 
 export interface AiCapabilities { configured: boolean; model: string; promptVersion: string }
 export async function aiCapabilities(): Promise<AiCapabilities> {
@@ -49,24 +50,39 @@ async function remember(key: string, value: LearningContentResult): Promise<void
 }
 
 export async function generateLearningContent(lemma: string, senses: WordSense[], config: AiCapabilities, signal?: AbortSignal): Promise<LearningContentResult> {
+  return requestGeneratedContent(lemma, senses, config, signal)
+}
+
+export async function generateMwPhonetic(lemma: string, config: AiCapabilities, signal?: AbortSignal) {
+  const result = await requestGeneratedContent(lemma, [], config, signal, true)
+  if (!validMwReference(result.phonetic, lemma)) throw new Error('DeepSeek 参考音标无效，请重试。')
+  return { ...result.phonetic, credit: { name: 'DeepSeek AI 生成', url: 'https://www.deepseek.com/',
+    note: `按 MW 标注规则生成的参考音标，非 MW 官方内容；模型：${result.model}。与实际音频可能有差异，请核对。` } }
+}
+
+async function requestGeneratedContent(lemma: string, senses: WordSense[], config: AiCapabilities, signal?: AbortSignal, phoneticOnly = false): Promise<LearningContentResult> {
   if (!config.configured) throw new Error('DeepSeek 尚未配置。请填写服务器的 DEEPSEEK_API_KEY 并重启。')
-  const seeds = senses.map(sense => ({ id: sense.id, partOfSpeech: sense.partOfSpeech, definition: sense.definition, meaningZh: sense.meaningZh, exampleText: sense.exampleText, exampleTranslation: sense.exampleTranslation }))
-  const payload = JSON.stringify({ lemma, senses: seeds })
+  // Do not teach the model the old machine mistranslation. Clear it only in
+  // the request; the visible draft is kept intact until a valid result arrives.
+  const seeds = senses.map(sense => ({ id: sense.id, partOfSpeech: sense.partOfSpeech, definition: sense.definition,
+    meaningZh: isLegacyTranslation(sense, 'meaningZh') ? '' : sense.meaningZh, exampleText: sense.exampleText,
+    exampleTranslation: isLegacyTranslation(sense, 'exampleTranslation') ? '' : sense.exampleTranslation }))
+  const payload = JSON.stringify({ lemma, senses: seeds, ...(phoneticOnly ? { task: 'mw-phonetic' } : {}) })
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([config.model, config.promptVersion, payload])))
   const key = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('')
   const saved = await cached(key).catch(() => undefined)
-  if (saved) return saved
+  if (saved && (!phoneticOnly || validMwReference(saved.phonetic, lemma))) return saved
   const response = await fetch('/api/learning-content', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
     body: payload, signal: AbortSignal.any([AbortSignal.timeout(40000), ...(signal ? [signal] : [])]) })
   const body = await response.json() as LearningContentResult & { error?: string }
   if (!response.ok) throw new Error(body.error || 'DeepSeek 生成失败，请重试。')
-  if (!Array.isArray(body.senses) || !body.senses.length || typeof body.model !== 'string') throw new Error('DeepSeek 返回格式无效。')
+  if (!Array.isArray(body.senses) || typeof body.model !== 'string' || (phoneticOnly ? !validMwReference(body.phonetic, lemma) : !body.senses.length)) throw new Error('DeepSeek 返回格式无效。')
   await remember(key, body).catch(() => undefined) // Storage failure must not lose valid generated content.
   return body
 }
 
-// Merge only empty fields by stable sense ID. Personal edits and dictionary
-// examples made while the request was running always win over AI output.
+// Fill empty fields or replace untouched legacy translations by stable sense
+// ID. Personal edits and dictionary English always win over AI output.
 export function mergeGenerated(current: WordSense[], result: LearningContentResult, requested?: WordSense[]): WordSense[] {
   const originals: WordSense[] = current.length ? current : result.senses.map(sense => ({ ...sense, definition: '', meaningZh: '', exampleText: '', exampleTranslation: '', sources: {} }))
   return originals.map(sense => {
@@ -76,7 +92,9 @@ export function mergeGenerated(current: WordSense[], result: LearningContentResu
     if (seed && (seed.definition !== sense.definition || seed.meaningZh !== sense.meaningZh || seed.partOfSpeech !== sense.partOfSpeech)) return sense
     const next: WordSense = { ...sense, partOfSpeech: sense.partOfSpeech || generated.partOfSpeech, sources: { ...sense.sources } }
     const restricted = Object.values(sense.sources).some(credit => credit?.exportable === false)
-    for (const field of senseTextFields) if (!next[field].trim() && generated[field]?.trim()) {
+    for (const field of senseTextFields) if ((!next[field].trim() || (isLegacyTranslation(sense, field) && (!seed || (isLegacyTranslation(seed, field) && seed[field] === sense[field])))) && generated[field]?.trim()) {
+      // Reject translations if the model silently rewrites the source sense.
+      if (field === 'meaningZh' && next.definition !== generated.definition) continue
       // A translation for AI's example must never accompany a different
       // sentence the user entered while this generation was in flight.
       if (field === 'exampleTranslation' && (next.exampleText !== generated.exampleText || (seed && seed.exampleText !== sense.exampleText))) continue

@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { parseMwContent, parseMwWordForms } from '../server/providers/mw-content'
+import { parseMwContent, parseMwHeadwords, parseMwWordForms } from '../server/providers/mw-content'
 import { handleLookup } from '../server/lookup'
 import { validateWordForms } from '../src/domain/word-forms'
 import { LocalRepository } from '../src/adapters/database'
 import { createBackup } from '../src/adapters/backup'
 import { lookupFixture, rawMeditate } from './fixtures/dictionary'
+import { familyFormsFor } from '../src/domain/word-family'
+import type { Word } from '../src/domain/models'
 
 const family = [{ meta: { id: 'dedicate', stems: ['dedicate', 'dedicated', 'unrelated search term'] }, hwi: { hw: 'ded*i*cate' }, fl: 'verb',
   ins: [{ if: 'ded*i*cat*ed', il: 'past and past participle' }, { if: 'ded*i*cat*ing' }, { ifc: '-s' }, { if: 'ded*i*cat*ed' }],
@@ -30,12 +32,58 @@ describe('MW inflections and related words', () => {
     expect(derived.map(form => form.lemma)).toEqual(['dedicate', 'dedications'])
     expect(derived[1]).toMatchObject({ relation: 'inflection', partOfSpeech: 'noun', label: 'plural' })
   })
+  it('keeps commuter as a derivative to collect, while commute stays a family reference', () => {
+    const raw = [{ meta: { id: 'commute', stems: ['commute', 'commuter', 'commuted'] }, hwi: { hw: 'com*mute' }, fl: 'verb',
+      shortdef: ['to travel regularly to and from work'], ins: [{ if: 'com*mut*ed', il: 'past and past participle' }], uros: [{ ure: 'com*mut*er', fl: 'noun' }] }]
+    expect(parseMwWordForms(raw, 'commute', 'learners')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ lemma: 'commuter', relation: 'derived', partOfSpeech: 'noun' }),
+      expect.objectContaining({ lemma: 'commuted', relation: 'inflection', partOfSpeech: 'verb' }),
+    ]))
+    expect(parseMwWordForms(raw, 'commuter', 'learners')).toEqual([expect.objectContaining({ lemma: 'commute', relation: 'base' })])
+    expect(parseMwContent(raw, 'commuter', 'learners')).toEqual([])
+    expect(parseMwHeadwords(raw, 'commuter', 'learners')).toEqual([])
+    // Homograph entries may index the same derivative without repeating uros.
+    expect(parseMwHeadwords([...raw, { meta: { id: 'commute:2', stems: ['commuter'] }, hwi: { hw: 'com*mute' }, fl: 'noun' }], 'commuter', 'learners')).toEqual([])
+    expect(parseMwHeadwords(raw, 'commuted', 'learners')[0]?.lemma).toBe('commute')
+  })
   it('limits untrusted relations and validates stored metadata', () => {
     const raw = [{ ...family[0], ins: Array.from({ length: 80 }, (_, i) => ({ if: 'form' + String.fromCharCode(97 + Math.floor(i / 26), 97 + i % 26) })), uros: [{ ure: 'https://evil.test', fl: 'noun' }] }]
     expect(parseMwWordForms(raw, 'dedicate', 'collegiate')).toHaveLength(40)
     expect(() => validateWordForms([...forms(), forms()[0]!])).toThrow('重复')
     expect(() => validateWordForms([{ ...forms()[0], lemma: '../bad' }])).toThrow('无效')
     expect(() => validateWordForms({})).toThrow('无效')
+  })
+})
+
+describe('family references from existing words', () => {
+  const source = { name: 'Merriam-Webster Learners Dictionary', url: 'https://dictionaryapi.com/', exportable: false }
+  function word(lemma: string, wordForms: NonNullable<Word['enrichment']>['wordForms'] = []): Word {
+    return { ...lookupFixture.entries[0]!, id: lemma, lemma, partOfSpeech: lemma === 'commute' ? 'verb' : 'noun', tags: [], contentSource: 'dictionary',
+      createdAt: '2026-11-06T00:00:00Z', updatedAt: '2026-11-06T00:00:00Z', archivedAt: null,
+      enrichment: { lemma, entryId: lemma, sources: {}, wordForms } }
+  }
+  it('recovers the base from a saved derivative link without creating words or changing data', () => {
+    const base = word('commute', [{ lemma: 'commuter', relation: 'derived', partOfSpeech: 'noun', label: '', source }])
+    const commuter = word('commuter')
+    const words = [base, commuter, word('commutation')]
+    const before = structuredClone(words)
+    expect(familyFormsFor(commuter, words)).toEqual([{ lemma: 'commute', relation: 'base', partOfSpeech: 'verb', label: '', source }])
+    expect(words).toEqual(before)
+    expect(familyFormsFor(word('commuter'), [word('commute')])).toEqual([])
+  })
+  it('shows reverse base links as related without guessing a derivative or participle', () => {
+    const commuter = word('commuter', [{ lemma: 'commute', relation: 'base', partOfSpeech: 'verb', label: '', source }])
+    commuter.archivedAt = '2026-11-06T12:00:00Z'
+    const base = word('commute')
+    expect(familyFormsFor(base, [base, commuter])).toEqual([{ lemma: 'commuter', relation: 'related', partOfSpeech: 'noun', label: '', source }])
+    base.enrichment!.wordForms = [{ lemma: 'commuter', relation: 'derived', partOfSpeech: 'noun', label: '', source }]
+    expect(familyFormsFor(base, [base, commuter])).toEqual(base.enrichment!.wordForms)
+  })
+  it('ignores source metadata attached to a different spelling', () => {
+    const stale = word('commute', [{ lemma: 'commuter', relation: 'derived', partOfSpeech: 'noun', label: '', source }])
+    stale.enrichment!.lemma = 'dedicate'
+    expect(familyFormsFor(stale, [stale])).toEqual([])
+    expect(familyFormsFor(word('commuter'), [stale])).toEqual([])
   })
 })
 

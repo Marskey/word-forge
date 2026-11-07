@@ -18,9 +18,10 @@ export function createBackup(snapshot: Snapshot, now = new Date()) {
       }
     }
     if (word.enrichment?.pronunciation?.source === 'merriam-webster' && clean.enrichment) {
-      clean.phonetic = ''
       clean.enrichment.pronunciation = undefined
-      delete sources.phonetic
+      // An independently generated AI reference is separate from the
+      // audio-only MW object; removing the recording must not erase it.
+      if (sources.phonetic?.name !== 'DeepSeek AI 生成') { clean.phonetic = ''; delete sources.phonetic }
     }
     if (clean.enrichment?.wordForms) clean.enrichment.wordForms = clean.enrichment.wordForms.filter(form => form.source.exportable !== false && !form.source.name.startsWith('Merriam-Webster'))
     if (word.senses) clean.senses = word.senses.map(sense => {
@@ -29,7 +30,10 @@ export function createBackup(snapshot: Snapshot, now = new Date()) {
         copy[field] = ''
         delete copy.sources[field]
       }
-      if (copy.pronunciation?.source === 'merriam-webster') { copy.pronunciation = undefined; delete copy.sources.phonetic }
+      if (copy.pronunciation?.source === 'merriam-webster') {
+        copy.pronunciation = undefined
+        if (copy.sources.phonetic?.name !== 'DeepSeek AI 生成' || copy.sources.phonetic.exportable === false) delete copy.sources.phonetic
+      }
       return copy
     })
     return clean

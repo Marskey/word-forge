@@ -4,7 +4,7 @@ import { handlePronunciation } from '../server/pronunciation'
 import { createBackup } from '../src/adapters/backup'
 import { lookupFixture } from './fixtures/dictionary'
 import type { Word } from '../src/domain/models'
-import { notationLabel } from '../src/domain/content'
+import { notationLabel, phoneticLabel, pronunciationFor } from '../src/domain/content'
 
 const sample = [{ meta: { id: 'meditate' }, hwi: { hw: 'med*i*tate', prs: [
   { mw: 'ˈme-də-ˌtāt', sound: { audio: 'medita01' } },
@@ -33,6 +33,44 @@ describe('Merriam-Webster pronunciation adapter', () => {
     expect(choices[1]?.pronunciation.recordingUrl).toContain('medita02')
     expect(choices[2]?.pronunciation.recordingUrl).toBeUndefined()
     expect(JSON.stringify(choices)).not.toContain('shortdef')
+  })
+  it('reads the exact derived run-on with its own audio, never the base word or a shortened suffix', () => {
+    const raw = [{ meta: { id: 'commute' }, hwi: { hw: 'com*mute', prs: [{ mw: 'kə-ˈmyüt', sound: { audio: 'commut01' } }] },
+      uros: [
+        { ure: 'com*mut*er', fl: 'noun', prs: [{ mw: 'kə-ˈmyü-tər', sound: { audio: 'commut02' } }, { mw: 'kə-ˈmyü-tə', l: 'British', sound: { audio: 'commut03' } }] },
+        { ure: '-er', prs: [{ mw: 'wrong', sound: { audio: 'wrong' } }] },
+        { ure: 'commutable', prs: [{ mw: 'other', sound: { audio: 'other' } }] },
+      ] }]
+    const result = parseMerriamWebster(raw, 'commuter')
+    expect(result).toHaveLength(1)
+    expect(result[0]!.pronunciation).toMatchObject({ transcription: 'kə-ˈmyü-tər', recordingUrl: expect.stringContaining('commut02.mp3'), entryId: 'commute:uro:0:commuter' })
+    expect(JSON.stringify(result)).not.toMatch(/commut01|commut03|wrong|other/)
+    expect(parseMerriamWebster(raw, 'commute')[0]!.pronunciation.recordingUrl).toContain('commut01.mp3')
+  })
+  it('keeps a run-on recording when MW only provides an abbreviated transcription', () => {
+    const result = parseMerriamWebster([{ meta: { id: 'commute' }, uros: [
+      { ure: 'commuter', prs: [{ mw: '-tər', sound: { audio: 'commut02' } }, { mw: '-tər' }] },
+    ] }], 'commuter')
+    expect(result).toHaveLength(1)
+    expect(result[0]!.pronunciation).toMatchObject({ transcription: '', recordingUrl: expect.stringContaining('commut02.mp3') })
+  })
+  it('labels an AI reference separately while retaining only an exact word audio-only recording', () => {
+    const word = { lemma: 'commuter', phonetic: 'kə-ˈmyü-tər', enrichment: {
+      lemma: 'commuter', entryId: 'commuter', sources: { phonetic: { name: 'DeepSeek AI 生成', url: 'https://www.deepseek.com/' } },
+      pronunciation: { ...parseMerriamWebster(sample, 'meditate')[0]!.pronunciation, entryId: 'commuter', transcription: '' },
+    } }
+    expect(phoneticLabel(word)).toContain('AI 参考')
+    expect(pronunciationFor(word)).toBe(word.enrichment.pronunciation)
+    const saved: Word = { ...lookupFixture.entries[0]!, ...word, id: 'commuter', tags: [], contentSource: 'ai', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), archivedAt: null }
+    const exported = createBackup({ words: [saved], cards: [], events: [] }).words[0]!
+    expect(exported.phonetic).toBe(word.phonetic)
+    expect(exported.enrichment?.sources.phonetic?.name).toBe('DeepSeek AI 生成')
+    expect(exported.enrichment?.pronunciation).toBeUndefined()
+    word.enrichment.pronunciation.transcription = 'different official notation'
+    expect(pronunciationFor(word)).toBeUndefined()
+    word.enrichment.pronunciation.transcription = ''
+    word.enrichment.lemma = 'commute'
+    expect(pronunciationFor(word)).toBeUndefined()
   })
   it('handles official audio subfolders and rejects unsafe filenames', () => {
     for (const [file, folder] of [['bixby', 'bix'], ['ggtest', 'gg'], ['3d0001', 'number'], ['_test', 'number'], ['medita01', 'm']]) expect(mwRecordingUrl(file!)).toContain(`/mp3/${folder}/${file}.mp3`)

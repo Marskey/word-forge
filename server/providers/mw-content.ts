@@ -68,11 +68,17 @@ export function parseMwWordForms(value: unknown, lemma: string, product: Merriam
 
 export function parseMwHeadwords(value: unknown, lemma: string, product: MerriamWebsterProduct): HeadwordSuggestion[] {
   const knownHeads = new Set(parseMwWordForms(value, lemma, product).filter(form => form.relation === 'base').map(form => form.lemma))
+  const derivativeHeads = new Set(array(value).map(object)
+    .filter(entry => array(entry.uros).map(object).some(form => formText(form.ure) === lemma))
+    .map(entry => formText(object(entry.hwi).hw) || formText(text(object(entry.meta).id).replace(/:\d+$/, ''))))
   const result = new Map<string, HeadwordSuggestion>()
   for (const raw of array(value)) {
     const entry = object(raw)
     const headword = typeof raw === 'string' ? formText(raw) : formText(object(entry.hwi).hw) || formText(text(object(entry.meta).id).replace(/:\d+$/, ''))
     if (!headword || headword === lemma || result.has(headword)) continue
+    // An exact derivative (e.g. commuter under commute) is a word to learn
+    // in its own right. Keep its family link without suggesting replacement.
+    if (derivativeHeads.has(headword)) continue
     // `stems` can locate the containing headword, but cannot establish a typed
     // grammatical relation. Offer a new lookup, never borrow its pronunciation.
     if (typeof raw !== 'string' && !knownHeads.has(headword) && !array(object(entry.meta).stems).some(stem => formText(stem) === lemma)) continue
