@@ -84,7 +84,7 @@ for (const scenario of ['full', 'audio-only', 'none'] as const) test(`commuter $
   await page.getByRole('link').filter({ has: page.getByRole('heading', { name: /^commuter/ }) }).click()
   await expect(page).toHaveURL(/\/words\/[\w-]+$/)
   await page.reload()
-  if (scenario !== 'full') await expect(page.getByText('AI 参考标注 · MW 规则（非词典原文） · 发音来源见下方', { exact: true })).toBeVisible()
+  if (scenario !== 'full') await expect(page.getByText('AI 参考标注 · MW 规则（非词典原文）', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '编辑单词', exact: true }).click()
   await expect(dialog.getByLabel('音标与真人发音来源')).toHaveValue('merriam-webster')
   await dialog.getByRole('button', { name: '重新查词', exact: true }).click()

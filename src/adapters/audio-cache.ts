@@ -94,6 +94,28 @@ export class AudioCacheRepository {
     })
   }
 
+  importRecordings(recordings: CachedAudio[]): Promise<number> {
+    if (recordings.some(recording => !recording.data.byteLength || recording.data.byteLength !== recording.bytes || recording.bytes > maxAudioBytes)) return Promise.reject(new Error('录音大小无效，未导入。'))
+    return this.transaction('readwrite', async tx => {
+      const tracks = tx.objectStore('tracks')
+      const all = await result(tracks.getAll()) as CachedAudioMetadata[]
+      const urls = new Set(all.map(track => track.url))
+      let size = all.reduce((sum, track) => sum + track.bytes, 0)
+      let added = 0
+      for (const recording of recordings) {
+        if (urls.has(recording.url)) continue
+        size += recording.bytes
+        if (size > this.limit) throw new AudioStorageError('录音空间不足，单词已保留；清理部分录音后可重新导入此备份。')
+        const { data, ...metadata } = recording
+        await result(tx.objectStore('data').add({ url: metadata.url, data }))
+        await result(tracks.add(metadata))
+        urls.add(recording.url)
+        added++
+      }
+      return added
+    })
+  }
+
   remove(url?: string): Promise<void> {
     return this.transaction('readwrite', async tx => {
       for (const name of ['tracks', 'data']) await result(url ? tx.objectStore(name).delete(url) : tx.objectStore(name).clear())
@@ -141,4 +163,10 @@ export async function fetchRecording(pronunciation: DictionaryPronunciation, sig
   return { url, source: pronunciation.source, credit, savedAt: new Date().toISOString(), bytes: size, data }
 }
 
-export const audioCacheRepository = new AudioCacheRepository()
+export let audioCacheRepository = new AudioCacheRepository()
+export async function setAudioCacheScope(userId?: string): Promise<void> {
+  const previous = audioCacheRepository
+  audioCacheRepository = new AudioCacheRepository(userId ? `wordforge-audio-v1:${userId}` : 'wordforge-audio-v1')
+  audioCacheEvents.dispatchEvent(new Event('scope'))
+  await previous.close()
+}

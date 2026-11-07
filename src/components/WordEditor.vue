@@ -339,11 +339,9 @@ async function save(allowIncomplete = false) {
   <dialog ref="dialog" class="word-dialog" aria-labelledby="editor-title" @cancel.prevent="!saving && emit('close')">
     <form class="editor-form" @submit.prevent="save()">
       <div class="flex items-start justify-between gap-4">
-        <div><p class="eyebrow">GROW YOUR VOCABULARY</p><h2 id="editor-title">{{ word ? '编辑单词' : '收藏一个新单词' }}</h2></div>
+        <div><h2 id="editor-title">{{ word ? '编辑单词' : '添加单词' }}</h2></div>
         <button type="button" class="icon-btn" aria-label="关闭" :disabled="saving" @click="emit('close')"><AppIcon name="close" /></button>
       </div>
-      <p class="muted text-sm">输入英文，自动补全英文解释、例句、中文释义和音标。</p>
-      <p class="settings-hint">释义与例句优先使用 Merriam-Webster Learners，适合英语学习；音标与录音来源可单独选择。</p>
       <label>英文单词 <span class="required">*</span><input ref="first" v-model="lemma" required maxlength="100" autocomplete="off" autocapitalize="none" autocorrect="off" :spellcheck="false" placeholder="例如 meditate，输入后自动查词" lang="en" @compositionstart="composing = true; cancelLookup()" @compositionend="composing = false" @keydown.enter.prevent="!composing && (detailsVisible ? save() : lookup())" /></label>
       <p v-if="duplicate" class="error-text">此单词已在词库中{{ duplicate.archivedAt ? '（已归档）' : '' }}，请编辑已有单词。</p>
       <HeadwordSuggestions :headwords="headwords" :disabled="loading || pronunciationLoading || saving" @select="lookupHeadword" />
@@ -356,7 +354,6 @@ async function save(allowIncomplete = false) {
       <div class="ai-completion">
         <button type="button" class="btn btn-soft" :disabled="aiBusy || loading || saving || !lemma.trim() || !!duplicate" @click="completeWithAi">{{ aiBusy ? 'DeepSeek 正在补全…' : hasLegacyTranslations ? 'DeepSeek 重新翻译' : 'DeepSeek 补全缺失内容' }}</button>
         <span v-if="aiStatus" role="status" class="settings-hint">{{ aiStatus }}</span>
-        <span v-else class="settings-hint">{{ aiConfig?.configured ? (hasLegacyTranslations ? '替换旧的机器译文，保留你的修改。' : '补全中文释义与例句翻译，保留已有内容。') : '配置 DeepSeek 后自动翻译，也可手动填写。' }}</span>
       </div>
       <p v-if="aiError" role="alert" class="error-text">{{ aiError }}</p>
       <WordForms :forms="enrichment?.wordForms" />
@@ -364,7 +361,6 @@ async function save(allowIncomplete = false) {
       <div v-if="detailsVisible" class="lookup-tools"><span>{{ missingContent.length ? '学习内容待补全' : enrichment ? '已自动填好，可直接收藏或修改' : '核对学习内容' }}</span><button type="button" class="text-link" :disabled="loading || !!duplicate" @click="lookup"><AppIcon name="search" :size="14" />重新查词</button></div>
       <label v-if="entries.length > 1" class="lookup-choice">选择词性 / 词义<select :value="selectedId" @change="changeEntry"><option v-for="entry in entries" :key="entry.id" :value="entry.id">{{ entry.partOfSpeech }} · {{ entry.definition }}</option></select></label>
       <template v-if="detailsVisible">
-        <p class="settings-hint">词义 1 用作当前复习提示；其他常见词义分别保存，不合并成长文本。</p>
         <label>词性（Part of Speech）<input v-model="partOfSpeech" maxlength="80" placeholder="例如 verb、adjective、noun" lang="en" /></label>
         <label>简单英文解释 <span class="required">*</span><textarea v-model="definition" required maxlength="1000" rows="2" placeholder="查词后自动填入当前词义的英文解释" lang="en" @input="edited('definition')" /><ContentCredit :credit="enrichment?.sources.definition" /></label>
         <label>中文核心释义 <span class="required">*</span><input v-model="meaningZh" required maxlength="500" placeholder="自动查询后填入，也可以修改" @input="edited('meaningZh')" /><ContentCredit :credit="enrichment?.sources.meaningZh" /></label>
@@ -385,7 +381,6 @@ async function save(allowIncomplete = false) {
       <ul v-if="warnings.length && entries.length" class="lookup-warnings"><li v-for="warning in warnings" :key="warning">{{ warning }}</li></ul>
       <p v-if="error" role="alert" class="alert alert-error">{{ error }}</p>
       <div class="editor-footer"><button v-if="!detailsVisible" type="button" class="btn btn-ghost" @click="manualMode">手动填写</button><button v-else type="button" class="btn btn-ghost" :disabled="saving" @click="emit('close')">取消</button><button type="submit" class="btn btn-primary" :disabled="saving || loading || pronunciationLoading || aiBusy || !!duplicate || !lemma.trim()"><AppIcon :name="detailsVisible ? 'plus' : 'search'" :size="17" />{{ loading ? '正在查词…' : saving ? '保存中…' : !detailsVisible ? '查词并补全' : word ? '保存修改' : '添加到词库' }}</button></div>
-      <p class="text-xs muted">查询会联网获取公开词典内容；单词和学习进度仍保存在本机。</p>
     </form>
   </dialog>
 </template>

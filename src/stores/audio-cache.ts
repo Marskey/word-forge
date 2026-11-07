@@ -24,9 +24,11 @@ export const useAudioCache = defineStore('audio-cache', () => {
     revision.value++
   }
   audioCacheEvents.addEventListener('saved', saved)
-  onScopeDispose(() => audioCacheEvents.removeEventListener('saved', saved))
+  function scopeChanged() { controller?.abort(); tracks.value = []; failures.value = []; message.value = ''; error.value = ''; revision.value++; void refresh().catch(() => undefined) }
+  audioCacheEvents.addEventListener('scope', scopeChanged)
+  onScopeDispose(() => { audioCacheEvents.removeEventListener('saved', saved); audioCacheEvents.removeEventListener('scope', scopeChanged) })
 
-  async function refresh() { tracks.value = await audioCacheRepository.list(); revision.value++ }
+  async function refresh() { const source = audioCacheRepository; const metadata = await source.list(); if (source === audioCacheRepository) { tracks.value = metadata; revision.value++ } }
   async function refreshPolicy() {
     try {
       const response = await fetch('/api/audio-download?capabilities=1', { cache: 'no-store', signal: AbortSignal.timeout(6000) })

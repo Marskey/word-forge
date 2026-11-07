@@ -11,11 +11,11 @@ const familiesOpen = ref(false)
 
 <template>
   <section class="vocabulary-overview" aria-label="词汇积累">
-    <div class="section-title"><h2>词汇积累</h2><span class="muted text-xs">按不同词条统计</span></div>
+    <div class="section-title"><h2>词汇积累</h2></div>
     <div class="vocabulary-stat-grid">
-      <article class="stat-card" aria-label="累计学习词汇量"><div><span>累计学习词汇量</span><AppIcon name="book" /></div><strong>{{ store.vocabulary.learned }}<small>词</small></strong><p>至少完成过一次复习，重复练习不重复计数</p></article>
-      <article class="stat-card" aria-label="长期掌握词汇量"><div><span>长期掌握词汇量</span><AppIcon name="check" /></div><strong>{{ store.vocabulary.mastered }}<small>词</small></strong><p>词义识别与拼写均经过多次间隔复习</p></article>
-      <article class="stat-card" aria-label="词族数量"><div><span>词族数量</span><AppIcon name="leaf" /></div><strong>{{ store.vocabulary.familyCount }}<small>族</small></strong><p>按已知关系分组，词族内各词独立学习</p></article>
+      <article class="stat-card" aria-label="累计学习词汇量"><div><span>累计学习词汇量</span><AppIcon name="book" /></div><strong>{{ store.vocabulary.learned }}<small>词</small></strong></article>
+      <article class="stat-card" aria-label="长期掌握词汇量"><div><span>长期掌握词汇量</span><AppIcon name="check" /></div><strong>{{ store.vocabulary.mastered }}<small>词</small></strong></article>
+      <article class="stat-card" aria-label="词族数量"><div><span>词族数量</span><AppIcon name="leaf" /></div><strong>{{ store.vocabulary.familyCount }}<small>族</small></strong></article>
     </div>
     <div class="vocabulary-abilities"><span class="muted text-xs">各项能力达标词条：</span><span v-for="type in cardTypes" :key="type" class="tiny-badge">{{ modeLabels[type] }} {{ store.vocabulary.byAbility[type] }}</span></div>
     <details class="vocabulary-details"><summary>查看统计口径</summary><ul>

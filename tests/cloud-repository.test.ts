@@ -1,0 +1,156 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { CloudRepository, fromCloudSnapshot, toCloudCard, toCloudEvent, toCloudWord } from '../src/adapters/cloud-repository'
+import { prepareImport } from '../src/adapters/data-transfer'
+import { LocalRepository } from '../src/adapters/database'
+import { cloudConfig } from '../src/domain/cloud-config'
+import { schedulerVersion } from '../src/adapters/scheduler'
+import type { ReviewInput, Snapshot } from '../src/domain/models'
+import { authMessage } from '../src/adapters/supabase'
+
+const userId = '00000000-0000-4000-8000-000000000001'
+function raw(snapshot: Snapshot) { return { words: snapshot.words.map(toCloudWord), cards: snapshot.cards.map(toCloudCard), events: snapshot.events.map(toCloudEvent) } }
+function client(snapshot: Snapshot) {
+  const state = { userId }
+  const rpc = vi.fn(async (name: string, args?: unknown): Promise<{ data: unknown; error: null | { code: string } }> => { void args; return { data: name === 'wordforge_snapshot' ? raw(snapshot) : null, error: null } })
+  const auth = { getSession: vi.fn(async () => ({ data: { session: { access_token: `token-for-${state.userId}`, user: { id: state.userId } } }, error: null })) }
+  const headers = vi.fn()
+  const request = (name: string, args?: unknown) => ({ setHeader: (name_: string, value: string) => { headers(name_, value); return rpc(name, args) } })
+  return { state, rpc, auth, headers, repo: new CloudRepository({ rpc: request, auth } as unknown as SupabaseClient, userId) }
+}
+async function fixture() { return (await prepareImport('meditate\t冥想', 'words.txt')).snapshot }
+async function inputFor(snapshot: Snapshot): Promise<ReviewInput> {
+  return { id: crypto.randomUUID(), cardId: snapshot.cards.find(c => c.cardType === 'spelling')!.id, expectedVersion: 0,
+    reviewedAt: new Date(Date.now() + 100).toISOString(), rating: 3, isCorrect: true, answerText: 'meditate', responseMs: 120.5 }
+}
+
+describe('public cloud configuration', () => {
+  it('allows an unconfigured local build and public keys', () => {
+    expect(cloudConfig()).toBeNull()
+    expect(cloudConfig('https://example.supabase.co/', 'sb_publishable_test')).toEqual({ url: 'https://example.supabase.co', key: 'sb_publishable_test' })
+    const anon = `header.${btoa(JSON.stringify({ role: 'anon' }))}.signature`
+    expect(cloudConfig('http://127.0.0.1:54321', anon)).not.toBeNull()
+  })
+  it.each([
+    ['https://example.supabase.co', 'sb_secret_private'],
+    ['https://example.supabase.co', `header.${btoa(JSON.stringify({ role: 'service_role' }))}.signature`],
+    ['https://example.supabase.co', ''], ['http://example.com', 'sb_publishable_test'],
+    ['https://example.com/path', 'sb_publishable_test'], ['https://name:password@example.com', 'sb_publishable_test'],
+  ])('rejects incomplete or privileged configuration without printing its value', (url, key) => {
+    expect(() => cloudConfig(url, key)).toThrow()
+    try { cloudConfig(url, key) } catch (e) { expect(String(e)).not.toContain(key || 'never-present') }
+  })
+})
+
+describe('cloud repository', () => {
+  it('round trips words, schedules, source metadata and history, preserving a precise edit timestamp', async () => {
+    const local = new LocalRepository(`cloud-fixture-${crypto.randomUUID()}`)
+    try {
+      await local.importSnapshot(await fixture())
+      const source = await local.snapshot()
+      await local.review(await inputFor(source))
+      const snapshot = await local.snapshot()
+      const wire = raw(snapshot)
+      wire.words[0]!.updated_at = '2026-11-07T01:02:03.123456+00:00'
+      for (const card of wire.cards) if (card.last_review_at) card.last_review_at = String(card.last_review_at).replace('Z', '+00:00')
+      const restored = fromCloudSnapshot(wire)
+      expect(restored.words[0]?.updatedAt).toBe('2026-11-07T01:02:03.123456+00:00')
+      expect(restored.events).toEqual(snapshot.events)
+      expect(restored.cards).toEqual(snapshot.cards)
+    } finally { await local.close() }
+  })
+  it('validates remote relationships before accepting a cloud snapshot', async () => {
+    const value = raw(await fixture())
+    value.cards.pop()
+    expect(() => fromCloudSnapshot(value)).toThrow()
+  })
+  it('creates one word and all three independent schedules through one RPC', async () => {
+    const source = await fixture(), c = client(source)
+    c.rpc.mockImplementation(async (name, args) => ({ data: name === 'wordforge_save_word' ? (args as { p_word: unknown }).p_word : raw(source), error: null }))
+    const saved = await c.repo.saveWord(source.words[0]!)
+    expect(saved.lemma).toBe('meditate')
+    const [name, args] = c.rpc.mock.calls[0]!
+    expect(name).toBe('wordforge_save_word')
+    const payload = args as { p_cards: Record<string, unknown>[]; p_word: Record<string, unknown>; p_expected_updated_at: unknown }
+    expect(payload.p_cards).toHaveLength(3)
+    expect(new Set(payload.p_cards.map(card => card.id)).size).toBe(3)
+    expect(payload.p_word).not.toHaveProperty('user_id')
+    expect(payload.p_expected_updated_at).toBeNull()
+  })
+  it('passes the exact prior word version and does not recreate cards on edits', async () => {
+    const source = await fixture(), c = client(source)
+    c.rpc.mockImplementation(async (_name, args) => ({ data: (args as { p_word: unknown }).p_word, error: null }))
+    await c.repo.saveWord(source.words[0]!, source.words[0]!.id, '2026-11-07T01:02:03.123456+00:00')
+    expect(c.rpc).toHaveBeenCalledWith('wordforge_save_word', expect.objectContaining({ p_cards: [], p_expected_updated_at: '2026-11-07T01:02:03.123456+00:00' }))
+  })
+  it('submits an event and versioned schedule together without mutating the local snapshot', async () => {
+    const source = await fixture(), before = structuredClone(source), c = client(source), input = await inputFor(source)
+    c.rpc.mockImplementation(async (name, args) => ({ data: name === 'submit_review' ? (args as { p_event: unknown }).p_event : raw(source), error: null }))
+    expect(await c.repo.review(input)).toMatchObject({ id: input.id, rating: 3 })
+    expect(c.rpc).toHaveBeenLastCalledWith('submit_review', expect.objectContaining({ p_expected_version: 0, p_stage: 'review', p_fsrs_state: expect.objectContaining({ reps: 1, cardId: input.cardId }) }))
+    expect(source).toEqual(before)
+  })
+  it('recognizes a review committed before a lost response and does not submit it twice', async () => {
+    const local = new LocalRepository(`cloud-retry-${crypto.randomUUID()}`)
+    try {
+      await local.importSnapshot(await fixture())
+      const input = await inputFor(await local.snapshot())
+      const event = await local.review(input)
+      const c = client(await local.snapshot())
+      expect(await c.repo.review(input)).toEqual(event)
+      expect(c.rpc.mock.calls.map(([name]) => name)).toEqual(['wordforge_snapshot'])
+      await expect(c.repo.review({ ...input, rating: 4 })).rejects.toThrow('内容不同')
+    } finally { await local.close() }
+  })
+  it('rejects stale reviews and incorrect objective ratings before any writes', async () => {
+    const source = await fixture(), c = client(source), input = await inputFor(source)
+    await expect(c.repo.review({ ...input, expectedVersion: 1 })).rejects.toThrow('另一设备')
+    await expect(c.repo.review({ ...input, answerText: 'wrong' })).rejects.toThrow('不一致')
+    expect(c.rpc.mock.calls.every(([name]) => name === 'wordforge_snapshot')).toBe(true)
+  })
+  it('protects against an account change before or during a request', async () => {
+    const c = client(await fixture())
+    c.state.userId = 'different'
+    await expect(c.repo.snapshot()).rejects.toThrow('账号已切换')
+    expect(c.rpc).not.toHaveBeenCalled()
+    c.state.userId = userId
+    c.rpc.mockImplementation(async () => { c.state.userId = 'different'; return { data: {}, error: null } })
+    await expect(c.repo.snapshot()).rejects.toThrow('账号已切换')
+    expect(c.headers).toHaveBeenCalledWith('Authorization', `Bearer token-for-${userId}`)
+  })
+  it('imports complete schedules and events without using a full-snapshot overwrite', async () => {
+    const source = await fixture(), c = client(source)
+    c.rpc.mockResolvedValue({ data: { added: 1, skipped: 0, events: 0 }, error: null })
+    expect(await c.repo.importSnapshot(source)).toEqual({ added: 1, skipped: 0, events: 0 })
+    expect(c.rpc).toHaveBeenCalledWith('wordforge_import', { p_snapshot: raw(source), p_scheduler_version: schedulerVersion })
+  })
+  it('replaces only the account cache atomically and removes deleted cloud records', async () => {
+    const local = new LocalRepository(`cloud-cache-${crypto.randomUUID()}`)
+    try {
+      await local.replaceSnapshot(await fixture())
+      expect((await local.snapshot()).words).toHaveLength(1)
+      const invalid = await fixture(); invalid.cards.pop()
+      await expect(local.replaceSnapshot(invalid)).rejects.toThrow()
+      expect((await local.snapshot()).words).toHaveLength(1)
+      await local.replaceSnapshot({ words: [], cards: [], events: [] })
+      expect((await local.snapshot()).cards).toHaveLength(0)
+    } finally { await local.close() }
+  })
+  it.each([['40001', '另一设备'], ['42501', '重新登录'], ['PGRST202', '数据库尚未升级'], ['network', '网络']])('exposes actionable cloud errors: %s', async (code, message) => {
+    const c = client(await fixture())
+    c.rpc.mockResolvedValue({ data: null, error: { code } })
+    await expect(c.repo.snapshot()).rejects.toThrow(message)
+  })
+})
+
+describe('authentication feedback', () => {
+  it.each([
+    ['invalid_credentials', '邮箱或密码'], ['email_not_confirmed', '确认邮箱'],
+    ['email_address_not_authorized', '站点管理员'], ['weak_password', '密码强度'],
+    ['over_email_send_rate_limit', '过于频繁'], ['flow_state_expired', '邮件链接已失效'],
+    ['network', '检查网络'],
+  ])('translates %s without exposing server details', (code, message) => {
+    expect(authMessage({ code, message: 'private backend details' })).toContain(message)
+    expect(authMessage({ code, message: 'private backend details' })).not.toContain('private')
+  })
+})

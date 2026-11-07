@@ -20,11 +20,11 @@ try {
     try { docker('exec', name, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'wordforge'); ready = true; break } catch { await delay(100) }
   }
   if (!ready) throw new Error('Disposable PostgreSQL did not start.')
-  for (const file of ['supabase/tests/bootstrap.sql', 'supabase/migrations/202611050001_initial_schema.sql', 'supabase/migrations/202611050002_open_dictionary_metadata.sql', 'supabase/migrations/202611060001_word_senses.sql', 'supabase/migrations/202611060002_word_forms.sql', 'supabase/tests/rls.sql']) {
+  for (const file of ['supabase/tests/bootstrap.sql', 'supabase/migrations/202611050001_initial_schema.sql', 'supabase/migrations/202611050002_open_dictionary_metadata.sql', 'supabase/migrations/202611060001_word_senses.sql', 'supabase/migrations/202611060002_word_forms.sql', 'supabase/tests/rls.sql', 'supabase/migrations/202611070001_cloud_sync.sql', 'supabase/tests/cloud-sync.sql']) {
     const input = await readFile(new URL(`../${file}`, import.meta.url), 'utf8')
     const output = execFileSync('docker', ['exec', '-i', name, 'psql', '-X', '-qAt', '-U', 'postgres', '-d', 'wordforge', '-v', 'ON_ERROR_STOP=1'], { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 30000 })
     console.log(`${file}: OK`)
-    if (file.endsWith('rls.sql')) console.log(output.trim())
+    if (file.endsWith('rls.sql') || file.endsWith('cloud-sync.sql')) console.log(output.trim())
   }
 } catch (error) {
   console.error(error.stderr?.toString() ?? error.message)

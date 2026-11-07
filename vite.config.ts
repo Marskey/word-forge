@@ -6,6 +6,7 @@ import { handlePronunciation } from './server/pronunciation.ts'
 import { handleAudioDownload, type AudioDownloadEnvironment } from './server/audio-download.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { handleLearningContent, type DeepSeekEnvironment } from './server/learning-content.ts'
+import { cloudConfig } from './src/domain/cloud-config.ts'
 
 function dictionaryApi(env: LookupEnvironment & AudioDownloadEnvironment & DeepSeekEnvironment): Plugin {
   function install(server: { middlewares: { use: (handler: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void } }) {
@@ -42,7 +43,11 @@ function dictionaryApi(env: LookupEnvironment & AudioDownloadEnvironment & DeepS
   return { name: 'wordforge-dictionary-api', configureServer: install, configurePreviewServer: install }
 }
 
-export default defineConfig(({ mode }) => ({
-  plugins: [vue(), tailwindcss(), dictionaryApi({ ...loadEnv(mode, process.cwd(), 'MERRIAM_WEBSTER_'), ...loadEnv(mode, process.cwd(), 'DEEPSEEK_') })],
-  build: { target: 'es2022' },
-}))
+export default defineConfig(({ mode }) => {
+  const cloud = loadEnv(mode, process.cwd(), 'VITE_SUPABASE_')
+  cloudConfig(cloud.VITE_SUPABASE_URL, cloud.VITE_SUPABASE_PUBLISHABLE_KEY)
+  return {
+    plugins: [vue(), tailwindcss(), dictionaryApi({ ...loadEnv(mode, process.cwd(), 'MERRIAM_WEBSTER_'), ...loadEnv(mode, process.cwd(), 'DEEPSEEK_') })],
+    build: { target: 'es2022' },
+  }
+})

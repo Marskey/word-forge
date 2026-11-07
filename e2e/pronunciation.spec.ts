@@ -139,7 +139,7 @@ test('a word can switch paired source and variant, persist it, and retain its me
   await page.reload()
   await expect(page.getByText('second pronunciation', { exact: false }).first()).toBeVisible()
   await expect(page.getByRole('heading', { name: '冥想；沉思', exact: true })).toBeVisible()
-  await expect(page.getByText('Merriam-Webster 标注 · 发音来源见下方')).toBeVisible()
+  await expect(page.getByText('Merriam-Webster 标注', { exact: true })).toBeVisible()
   await expect(page.getByText('Merriam-Webster 美式真人录音', { exact: true })).toBeVisible()
   await expect(page.getByText('0 次', { exact: true })).toHaveCount(2)
   await expect(page.getByRole('article').filter({ has: page.getByRole('heading', { name: '拼写训练' }) }).getByText('1 次', { exact: true })).toBeVisible()

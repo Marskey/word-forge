@@ -1,0 +1,125 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { cardTypes, type ReviewEvent, type ReviewInput, type Snapshot, type StudyCard, type Word, type WordDraft } from '../domain/models'
+import type { LibraryRepository } from '../domain/repository'
+import { isSpellingCorrect, validateWord } from '../domain/learning'
+import { validateSnapshot } from '../domain/import-data'
+import { createSchedule, schedulerAdapter, schedulerVersion, validateImportedSchedule } from './scheduler'
+
+type Row = Record<string, unknown>
+function row(value: unknown): Row {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('云端数据结构无效，请检查数据库版本。')
+  return value as Row
+}
+const date = (value: unknown) => new Date(String(value)).toISOString()
+export function fromCloudWord(value: unknown): Word {
+  const w = row(value)
+  return { id: String(w.id), lemma: String(w.lemma), meaningZh: w.meaning_zh as string, definition: w.definition as string,
+    exampleText: w.example_text as string, exampleTranslation: w.example_translation as string, phonetic: w.phonetic as string,
+    tags: w.tags as string[], contentSource: w.content_source as Word['contentSource'], partOfSpeech: w.part_of_speech as string,
+    enrichment: w.enrichment ? w.enrichment as Word['enrichment'] : undefined, senses: w.senses as Word['senses'],
+    createdAt: String(w.created_at), updatedAt: String(w.updated_at), archivedAt: w.archived_at ? String(w.archived_at) : null }
+}
+export function toCloudWord(w: Word): Row {
+  return { id: w.id, lemma: w.lemma, meaning_zh: w.meaningZh, definition: w.definition, example_text: w.exampleText,
+    example_translation: w.exampleTranslation, phonetic: w.phonetic, tags: w.tags, content_source: w.contentSource,
+    part_of_speech: w.partOfSpeech ?? '', enrichment: w.enrichment ?? null, senses: w.senses ?? [],
+    created_at: w.createdAt, updated_at: w.updatedAt, archived_at: w.archivedAt }
+}
+export function toCloudCard(c: StudyCard): Row {
+  return { id: c.id, word_id: c.wordId, card_type: c.cardType, fsrs_state: c.fsrsState, stage: c.stage, due_at: c.dueAt,
+    last_review_at: c.lastReviewAt, review_count: c.reviewCount, created_at: c.createdAt, updated_at: c.updatedAt, version: c.version }
+}
+export function toCloudEvent(e: ReviewEvent): Row {
+  return { id: e.id, card_id: e.cardId, reviewed_at: e.reviewedAt, mode: e.mode, is_correct: e.isCorrect, rating: e.rating,
+    response_ms: e.responseMs, answer_text: e.answerText, scheduler_version: e.schedulerVersion, scheduler_log: e.schedulerLog, created_at: e.createdAt }
+}
+function fromCloudEvent(value: unknown): ReviewEvent {
+  const e = row(value)
+  return { id: String(e.id), cardId: String(e.card_id), reviewedAt: date(e.reviewed_at), mode: e.mode as ReviewEvent['mode'],
+    isCorrect: e.is_correct as boolean | null, rating: e.rating as ReviewEvent['rating'], responseMs: Number(e.response_ms),
+    answerText: e.answer_text as string | null, schedulerVersion: String(e.scheduler_version), schedulerLog: row(e.scheduler_log), createdAt: String(e.created_at) }
+}
+export function fromCloudSnapshot(value: unknown): Snapshot {
+  const s = row(value)
+  if (![s.words, s.cards, s.events].every(Array.isArray)) throw new Error('云端数据不完整，请重试同步。')
+  const cards = (s.cards as unknown[]).map(value => {
+    const c = row(value), state = row(c.fsrs_state)
+    return { id: String(c.id), wordId: String(c.word_id), cardType: c.card_type as StudyCard['cardType'],
+      fsrsState: { ...state, dueAt: date(state.dueAt), lastReviewAt: state.lastReviewAt ? date(state.lastReviewAt) : null },
+      stage: c.stage as StudyCard['stage'], dueAt: date(c.due_at), lastReviewAt: c.last_review_at ? date(c.last_review_at) : null,
+      reviewCount: Number(c.review_count), createdAt: String(c.created_at), updatedAt: String(c.updated_at), version: Number(c.version) }
+  })
+  const result = validateSnapshot({ words: (s.words as unknown[]).map(fromCloudWord), cards, events: (s.events as unknown[]).map(fromCloudEvent) })
+  result.cards.forEach(validateImportedSchedule)
+  return result
+}
+export function cloudMessage(error: { code?: string; message?: string }): string {
+  if (/invalid_review_time/.test(error.message ?? '')) return '复习时间与云端不一致，请校准设备时间后重新开始。'
+  if (/card_not_available|word_not_available|word_archived/.test(error.message ?? '')) return '此单词已归档或删除，请刷新词库后重试。'
+  if (error.code === '40001' || /version_conflict|word_changed/.test(error.message ?? '')) return '此记录已在另一设备修改，请刷新后重试。本次没有覆盖云端进度。'
+  if (error.code === '23505') return '单词或复习记录已存在，请刷新词库后查看。'
+  if (error.code === '42501' || error.code === 'PGRST301') return '登录已失效，请重新登录后同步。'
+  if (error.code === 'PGRST202' || error.code === '42883') return '云端数据库尚未升级，请先执行项目的数据库迁移。'
+  return '云端保存或读取失败，请检查网络后重试。'
+}
+
+export class CloudRepository implements LibraryRepository {
+  constructor(private readonly client: SupabaseClient, private readonly userId: string) {}
+  private async assertAccount() {
+    const { data, error } = await this.client.auth.getSession()
+    if (error || data.session?.user.id !== this.userId) throw new Error('账号已切换或登录已失效，请重新打开页面。')
+    return data.session
+  }
+  private async rpc(name: string, args = {}): Promise<unknown> {
+    const session = await this.assertAccount()
+    // Bind the request to the checked account even if the SDK session changes
+    // between this check and fetch. Never borrow the next account's token.
+    const { data, error } = await this.client.rpc(name, args).setHeader('Authorization', `Bearer ${session.access_token}`)
+    await this.assertAccount()
+    if (error) throw new Error(cloudMessage(error))
+    return data
+  }
+  async snapshot(): Promise<Snapshot> { return fromCloudSnapshot(await this.rpc('wordforge_snapshot')) }
+  async saveWord(input: WordDraft, id?: string, expectedUpdatedAt?: string): Promise<Word> {
+    const draft = validateWord(input)
+    const now = new Date().toISOString()
+    const credits = [...Object.values(draft.enrichment?.sources ?? {}), ...(draft.senses ?? []).flatMap(s => Object.values(s.sources))].filter(c => c !== undefined)
+    const ai = credits.some(c => c.name === 'DeepSeek AI 生成')
+    const dictionary = credits.some(c => /Merriam-Webster|Wiktionary|Tatoeba/.test(c.name))
+    const word: Word = { ...draft, id: id ?? crypto.randomUUID(), createdAt: now, updatedAt: now, archivedAt: null,
+      contentSource: ai ? dictionary ? 'mixed' : 'ai' : draft.enrichment ? 'dictionary' : 'user' }
+    const schedule = id ? null : await createSchedule(new Date(now))
+    const cards: StudyCard[] = id ? [] : cardTypes.map(cardType => {
+      const cardId = crypto.randomUUID()
+      return { id: cardId, wordId: word.id, cardType, fsrsState: { ...schedule, cardId }, stage: 'new', dueAt: now, lastReviewAt: null, reviewCount: 0, createdAt: now, updatedAt: now, version: 0 }
+    })
+    return fromCloudWord(await this.rpc('wordforge_save_word', { p_word: toCloudWord(word), p_cards: cards.map(toCloudCard), p_expected_updated_at: expectedUpdatedAt ?? null }))
+  }
+  async archiveWord(id: string, archived: boolean): Promise<void> { await this.rpc('wordforge_archive_word', { p_id: id, p_archived: archived }) }
+  async deleteWord(id: string): Promise<void> { await this.rpc('wordforge_delete_word', { p_id: id }) }
+  async review(input: ReviewInput): Promise<ReviewEvent> {
+    const snapshot = await this.snapshot()
+    const existing = snapshot.events.find(e => e.id === input.id)
+    if (existing) {
+      if (existing.cardId !== input.cardId || existing.rating !== input.rating || existing.reviewedAt !== input.reviewedAt || existing.answerText !== input.answerText || existing.isCorrect !== input.isCorrect || existing.responseMs !== input.responseMs) throw new Error('复习记录 ID 已存在，且内容不同。')
+      return existing
+    }
+    const card = snapshot.cards.find(c => c.id === input.cardId), word = snapshot.words.find(w => w.id === card?.wordId)
+    if (!card || !word || word.archivedAt) throw new Error('此卡片已归档或删除，请重新开始复习。')
+    if (card.version !== input.expectedVersion) throw new Error(cloudMessage({ code: '40001' }))
+    if (![1, 2, 3, 4].includes(input.rating) || !Number.isFinite(input.responseMs) || input.responseMs < 0 ||
+      !Number.isFinite(Date.parse(input.reviewedAt)) || (card.lastReviewAt && Date.parse(input.reviewedAt) < Date.parse(card.lastReviewAt))) throw new Error('复习评级或时间无效。')
+    if (card.cardType === 'recognition' ? input.isCorrect !== null || input.answerText !== null :
+      input.answerText === null || input.isCorrect !== isSpellingCorrect(input.answerText, word.lemma) || (!input.isCorrect && input.rating !== 1)) throw new Error('复习答案或评级不一致。')
+    const result = (await schedulerAdapter()).review(card.fsrsState, input.rating, new Date(input.reviewedAt))
+    const event: ReviewEvent = { ...input, mode: card.cardType, createdAt: new Date().toISOString(), schedulerVersion, schedulerLog: result.log }
+    return fromCloudEvent(await this.rpc('submit_review', { p_event: toCloudEvent(event), p_expected_version: input.expectedVersion, p_fsrs_state: result.fsrsState, p_due_at: result.dueAt, p_stage: result.stage }))
+  }
+  async importSnapshot(value: Snapshot): Promise<{ added: number; skipped: number; events: number }> {
+    const snapshot = validateSnapshot(value)
+    snapshot.cards.forEach(validateImportedSchedule)
+    const result = row(await this.rpc('wordforge_import', { p_snapshot: { words: snapshot.words.map(toCloudWord), cards: snapshot.cards.map(toCloudCard), events: snapshot.events.map(toCloudEvent) }, p_scheduler_version: schedulerVersion }))
+    if (![result.added, result.skipped, result.events].every(n => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)) throw new Error('云端导入结果无效，请刷新词库确认。')
+    return result as { added: number; skipped: number; events: number }
+  }
+}

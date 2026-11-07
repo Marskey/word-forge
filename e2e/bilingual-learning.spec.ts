@@ -167,7 +167,7 @@ test('Chinese-first details, separate English expansion, saved preferences, sent
   const downloaded = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出 JSON 备份' }).click()
   const backup = JSON.parse(await readFile((await (await downloaded).path())!, 'utf8'))
-  expect(backup.schemaVersion).toBe(2)
+  expect(backup.schemaVersion).toBe(3)
   expect(backup.words[0].senses).toHaveLength(2)
   expect(backup.events).toHaveLength(1)
 })

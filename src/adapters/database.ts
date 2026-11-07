@@ -1,6 +1,7 @@
 import { cardTypes, type Snapshot, type Word, type WordDraft, type StudyCard, type ReviewEvent, type ReviewInput } from '../domain/models'
 import { isSpellingCorrect, validateWord } from '../domain/learning'
-import { createSchedule, schedulerAdapter, schedulerVersion } from './scheduler'
+import { createSchedule, schedulerAdapter, schedulerVersion, validateImportedSchedule } from './scheduler'
+import { validateSnapshot } from '../domain/import-data'
 
 function request<T>(value: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -69,6 +70,53 @@ export class LocalRepository {
         request(tx.objectStore('events').getAll()) as Promise<ReviewEvent[]>,
       ])
       return { words, cards, events }
+    })
+  }
+
+  async importSnapshot(value: Snapshot): Promise<{ added: number; skipped: number; events: number }> {
+    // Validate before opening a transaction. Existing words and their entire
+    // history remain authoritative, including concurrent edits in other tabs.
+    const incoming = validateSnapshot(value)
+    incoming.cards.forEach(validateImportedSchedule)
+    return this.transaction('readwrite', async tx => {
+      const words = tx.objectStore('words')
+      const existing = await request(words.getAll()) as Word[]
+      const lemmas = new Set(existing.map(word => word.lemma))
+      const wordIds = new Map<string, string>()
+      const cardIds = new Map<string, string>()
+      let events = 0
+      for (const word of incoming.words) {
+        if (lemmas.has(word.lemma)) continue
+        const id = crypto.randomUUID()
+        wordIds.set(word.id, id)
+        lemmas.add(word.lemma)
+        await request(words.add({ ...word, id }))
+      }
+      for (const card of incoming.cards) {
+        const wordId = wordIds.get(card.wordId)
+        if (!wordId) continue
+        const id = crypto.randomUUID()
+        cardIds.set(card.id, id)
+        await request(tx.objectStore('cards').add({ ...card, id, wordId, fsrsState: { ...card.fsrsState, cardId: id } }))
+      }
+      for (const event of incoming.events) {
+        const cardId = cardIds.get(event.cardId)
+        if (!cardId) continue
+        await request(tx.objectStore('events').add({ ...event, id: crypto.randomUUID(), cardId, schedulerLog: { ...event.schedulerLog, cardId } }))
+        events++
+      }
+      return { added: wordIds.size, skipped: incoming.words.length - wordIds.size, events }
+    })
+  }
+
+  async replaceSnapshot(value: Snapshot): Promise<void> {
+    const incoming = validateSnapshot(value)
+    incoming.cards.forEach(validateImportedSchedule)
+    await this.transaction('readwrite', async tx => {
+      for (const name of ['events', 'cards', 'words']) await request(tx.objectStore(name).clear())
+      for (const [name, rows] of [['words', incoming.words], ['cards', incoming.cards], ['events', incoming.events]] as const) {
+        for (const row of rows) await request(tx.objectStore(name).add(row))
+      }
     })
   }
 

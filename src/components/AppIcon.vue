@@ -16,6 +16,7 @@ const paths: Record<string, string> = {
   flame: 'M12 2c2 5-2 6 1 10 1-3 3-4 3-4 8 9 3 14-4 14S1 15 7 9c0 4 2 4 2 4-2-6 3-11 3-11z',
   leaf: 'M20 3C9 2 2 6 4 14c2 8 15 7 16-11zM4 21 16 8',
   download: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
+  upload: 'M12 15V3m-5 5 5-5 5 5M4 16v5h16v-5',
   back: 'M20 12H4m6-6-6 6 6 6',
   edit: 'm15 4 5 5M3 21l5-1L21 7l-5-5L3 15z',
   archive: 'M3 3h18v5H3zm2 5v13h14V8M9 12h6',

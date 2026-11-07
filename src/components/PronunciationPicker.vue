@@ -95,8 +95,7 @@ onBeforeUnmount(cancel)
     <label v-if="choices.length">选择配套读音<select :value="selected" :disabled="loading" @change="apply(($event.target as HTMLSelectElement).value)"><option disabled value="">选择以应用读音</option><option v-for="choice in choices" :key="choice.id" :value="choice.id">{{ choice.label }}</option></select></label>
     <p v-if="message" class="text-xs muted">{{ message }}</p>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
-    <div v-if="canGenerate"><button type="button" class="text-link" :disabled="loading" @click="generateReference">DeepSeek 补充 MW 参考音标</button><p class="settings-hint">AI 标注供参考；真人录音来自词典，无录音时按播放设置使用系统语音。</p></div>
+    <div v-if="canGenerate"><button type="button" class="text-link" :disabled="loading" @click="generateReference">DeepSeek 补充 MW 参考音标</button></div>
     <HeadwordSuggestions :headwords="headwords" :disabled="loading" @select="emit('headword', $event)" />
-    <p class="text-xs muted">音标与录音成对切换，保存后生效；保留释义与学习记录。</p>
   </div>
 </template>

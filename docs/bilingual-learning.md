@@ -19,7 +19,7 @@ DEEPSEEK_API_KEY=填入你的DeepSeekKey
 DEEPSEEK_MODEL=deepseek-chat
 ```
 
-终端 Ctrl+C 停止当前服务，然后 `npm run dev`。预览服务也需重启。设置页将“学习显示”与“DeepSeek 内容补全”分别展示，桌面并排、手机堆叠。DeepSeek 卡片显示模型及配置状态，可点击“刷新状态”，配置与数据说明默认折叠；“已配置”只表示变量非空，真实权限需通过一次成功生成确认。Key 不放入网页、客户端包或 `VITE_` 变量。Cloudflare Pages 使用对应环境的服务端 Secret，修改后重新部署；Wrangler 本地 Functions 使用 `.dev.vars`。
+终端 Ctrl+C 停止当前服务，然后 `npm run dev`。预览服务也需重启。设置页将“学习显示”与“DeepSeek 内容补全”分别展示，桌面并排、手机堆叠。DeepSeek 卡片显示模型及配置状态，可点击“刷新状态”；“已配置”只表示变量非空，真实权限需通过一次成功生成确认。Key 不放入网页、客户端包或 `VITE_` 变量。Cloudflare Pages 使用对应环境的服务端 Secret，修改后重新部署；Wrangler 本地 Functions 使用 `.dev.vars`。
 
 服务器使用 `https://api.deepseek.com/chat/completions`，JSON 输出、非流式请求，显式设置 `thinking: { type: 'disabled' }`，模型由 `DEEPSEEK_MODEL` 决定。默认名称是可配置别名，不承诺供应商未来永远提供该别名；模型不可用时需依据自己账号的 API 文档修改。自动测试使用受控响应，本机真实调用范围见 [验证记录](verification.md)。
 
@@ -45,6 +45,6 @@ DEEPSEEK_MODEL=deepseek-chat
 
 原记录缺少 `senses` 时通过读取适配器映射为一个旧词义，不执行破坏性 IndexedDB 升级。编辑保存保留单词 ID、创建时间、未知扩展字段、三张卡片及不可变复习事件。检查现有代码未发现独立词族实体，目前在当前单词模型中附加 MW 词形/派生词关系，可点击独立查询与收藏；不建立完整词族实体。详见 [词形与派生词](learning-content.md#词形与派生词)。
 
-`supabase/migrations/202611060001_word_senses.sql` 以新增列扩展词性与 JSONB 词义，包含结构、长度和词义 ID 唯一性校验，保留已有 RLS。应用全部 migration 后本地数据库权限测试可验证，但不代表云端同步已接通。
+`supabase/migrations/202611060001_word_senses.sql` 以新增列扩展词性与 JSONB 词义，包含结构、长度和词义 ID 唯一性校验，保留已有 RLS。账号同步会保存这些词义及来源；应用全部五份 migration 并配置公开 Supabase 变量后启用，见 [云同步](cloud-sync.md)。AI 请求缓存仍按设备保存。
 
-JSON 导出升级为 `schemaVersion: 2`，包含各词义、完整 FSRS 状态及事件；不包含 AI 独立缓存或音频二进制。受限 MW 内容、相关翻译、基于受限内容生成的 AI 字段及 MW 录音元数据逐词义剔除；开放内容保留署名和许可。当前仍没有 JSON 恢复界面，请勿清除原浏览器数据后仅依赖备份自动恢复。
+仅词库的 JSON 导出继续使用 `schemaVersion: 2`；勾选包含录音时使用 `schemaVersion: 3`，将开放许可 MP3 以 base64 随署名打包。两种备份均包含各词义、完整 FSRS 状态及事件，不包含 AI 独立缓存。受限 MW 内容、相关翻译、基于受限内容生成的 AI 字段及 MW 录音元数据逐词义剔除；开放内容保留署名和许可。设置页已提供 JSON 恢复界面，兼容这两个版本；导入前校验数据并显示预览，已有词条及历史保留，详见 [导入与迁移](data-transfer.md)。

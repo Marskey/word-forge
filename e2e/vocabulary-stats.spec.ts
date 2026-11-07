@@ -78,7 +78,7 @@ test('actual reviews count a word once; archiving preserves totals and permanent
   await page.route('**/api/dictionary?**', route => route.fulfill({ json: lookupFixture }))
   await page.goto('/words')
   await page.getByRole('button', { name: '添加单词', exact: true }).first().click()
-  const dialog = page.getByRole('dialog', { name: '收藏一个新单词' })
+  const dialog = page.getByRole('dialog', { name: '添加单词' })
   await dialog.getByLabel('英文单词').fill('meditate')
   await expect(dialog.getByLabel('中文核心释义')).toHaveValue('冥想；沉思')
   await dialog.getByRole('button', { name: '添加到词库' }).click()

@@ -34,7 +34,6 @@ async function refresh() {
     <span class="settings-icon sage"><AppIcon name="download" :size="25" /></span>
     <div>
       <h2 id="audio-cache-title">离线录音</h2>
-      <p class="muted">播放时自动保存允许离线存储的配套真人录音，同一次请求用于播放和保存。三种训练共用一份，之后优先使用本机文件；也可提前批量下载。</p>
       <div class="data-summary"><span><strong>{{ cache.tracks.length }}</strong> 份录音</span><span>已用 <strong>{{ audioSize(cache.totalBytes) }}</strong></span><span>上限 {{ audioSize(maxAudioCacheBytes) }}</span></div>
       <div class="flex flex-wrap gap-3">
         <button class="btn btn-primary" :disabled="cache.busy || !library.activeWords.length" @click="cache.downloadAll(library.activeWords)"><AppIcon name="download" :size="17" />下载词库录音</button>
@@ -47,11 +46,9 @@ async function refresh() {
       <p v-if="cache.message" role="status" class="success-text">{{ cache.message }}</p>
       <p v-if="cache.error" role="alert" class="error-text">{{ cache.error }}</p>
       <ul v-if="cache.failures.length" class="lookup-warnings"><li v-for="failure in cache.failures" :key="failure.word">{{ failure.word }}：{{ failure.reason }}</li></ul>
-      <p class="settings-hint">仅下载当前选定的配套录音，不自动更换音标或发音来源。批量下载跳过已归档、无录音和未开放下载的单词；失败可重试，已有文件不重复下载。</p>
-      <p class="settings-hint">{{ cache.merriamWebster ? '服务器已启用 MW 账户授权的离线存储。' : 'MW 尚未启用离线存储许可；可下载经 Wikimedia 核验开放许可的录音。' }}每份最多 2 MB，许可或网络无法核验时不保存。</p>
+      <p class="settings-hint">{{ cache.merriamWebster ? '播放时自动保存可下载录音。' : 'Wiktionary 录音可下载；MW 暂未开放离线存储。' }}</p>
       <button class="text-link" @click="retain">申请保留本机下载</button>
       <p v-if="storageMessage" role="status" class="settings-hint">{{ storageMessage }}</p>
-      <p class="settings-hint">下载按设备保存，不随 JSON 备份导出。iPhone 等浏览器仍可能回收存储；本功能提供离线音频，离线打开整个应用仍需后续 PWA 支持。</p>
       <details v-if="cache.tracks.length" class="mt-4"><summary>已下载录音与来源</summary><ul class="cached-audio-list"><li v-for="track in cache.tracks" :key="track.url"><div class="flex flex-wrap items-center justify-between gap-2"><span>{{ filename(track.url) }} · {{ audioSize(track.bytes) }}</span><button class="text-link" :disabled="cache.busy" @click="cache.remove(track.url)">移除这份录音</button></div><ContentCredit :credit="track.credit" /></li></ul></details>
     </div>
   </section>

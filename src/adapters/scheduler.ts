@@ -1,5 +1,5 @@
 import { DefaultScheduler, State, type DefaultSchedulerCard } from 'ts-fsrs'
-import type { CardStage, Rating, SchedulerState } from '../domain/models'
+import type { CardStage, Rating, SchedulerState, StudyCard } from '../domain/models'
 
 export const schedulerVersion = 'ts-fsrs@6.0.0/FSRS-7/retention-0.9/steps-1m-10m/v1'
 let instance: ReturnType<typeof DefaultScheduler> | undefined
@@ -25,6 +25,20 @@ function stage(state: State): CardStage {
     case State.Review: return 'review'
     case State.Relearning: return 'relearning'
   }
+}
+
+export function validateImportedSchedule(card: StudyCard): void {
+  const state = card.fsrsState
+  if (state.cardId !== card.id || typeof state.dueAt !== 'string' || Date.parse(state.dueAt) !== Date.parse(card.dueAt) ||
+    state.lastReviewAt !== card.lastReviewAt || typeof state.state !== 'number' || ![0, 1, 2, 3].includes(state.state) ||
+    stage(state.state as State) !== card.stage || state.scheduleStatus !== (card.stage === 'relearning' ? 'learning' : card.stage)) throw new Error('FSRS 状态与卡片不一致。')
+  for (const key of ['stability', 'stabilityFast', 'difficulty', 'scheduledDays']) {
+    if (typeof state[key] !== 'number' || !Number.isFinite(state[key]) || state[key] < 0) throw new Error('FSRS 调度数值无效。')
+  }
+  for (const key of ['reps', 'lapses', 'learningStep']) {
+    if (typeof state[key] !== 'number' || !Number.isSafeInteger(state[key]) || state[key] < 0) throw new Error('FSRS 复习次数无效。')
+  }
+  if (state.reps !== card.reviewCount || card.version !== card.reviewCount || Number(state.difficulty) > 10) throw new Error('卡片复习次数不一致。')
 }
 
 export async function createSchedule(now: Date) {

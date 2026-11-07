@@ -33,9 +33,13 @@ export function validateWord(draft: WordDraft): WordDraft {
 }
 
 export function dueCards(snapshot: Snapshot, now: Date, type?: CardType): StudyCard[] {
-  const active = new Set(snapshot.words.filter(w => !w.archivedAt).map(w => w.id))
+  const active = new Map(snapshot.words.filter(w => !w.archivedAt).map(w => [w.id, w]))
   return snapshot.cards
-    .filter(c => active.has(c.wordId) && Date.parse(c.dueAt) <= now.getTime() && (!type || c.cardType === type))
+    .filter(c => {
+      const word = active.get(c.wordId)
+      const hasMeaning = word && (word.meaningZh.trim() || word.definition.trim() || word.senses?.some(sense => sense.meaningZh.trim() || sense.definition.trim()))
+      return word && (c.cardType === 'listening' || hasMeaning) && Date.parse(c.dueAt) <= now.getTime() && (!type || c.cardType === type)
+    })
     .sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id))
 }
 
