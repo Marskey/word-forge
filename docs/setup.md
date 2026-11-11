@@ -1,10 +1,10 @@
 # 服务与部署配置
 
-本机学习、查词、MW / DeepSeek 与可选 Supabase 账号同步均已提供。账号同步配置见 [云同步](cloud-sync.md)；当前尚未创建 Supabase 项目，PWA 未实现。
+所有学习功能均需 Supabase 账号登录。先按 [云同步](cloud-sync.md) 配置账号和数据库，再按 [接口权限](ai-access.md) 配置服务端验证；MW / DeepSeek 可选，PWA 未实现。
 
-## 当前自动查词（不需要账号）
+## 自动查词（需要登录）
 
-`npm run dev` 和 `npm run preview` 均在同源 `/api/dictionary?word=meditate` 提供服务端代理。无 Key 时英文词条发送给 Kaikki 与 Tatoeba；缺少中文释义和例句翻译时只调用已配置的 DeepSeek，见下节。不使用 MyMemory 或其他翻译服务。词典代理响应不缓存，查词接口不接收复习记录；登录后进度保存到当前 Supabase 账号，未登录时保存在本机。
+`npm run dev` 和 `npm run preview` 均在同源 `/api/dictionary?word=meditate` 提供服务端代理，验证当前 Supabase 用户后才访问上游。无词典 Key 时英文词条发送给 Kaikki 与 Tatoeba；缺少中文释义和例句翻译时只调用已配置的 DeepSeek，见下节。不使用 MyMemory 或其他翻译服务。词典代理响应不缓存，查词接口不接收复习记录；进度保存到当前 Supabase 账号，退出后只显示登录页。
 
 供应商不可用、网络受限或 DeepSeek 额度不足时，显示部分结果和明确提示，可以重试或手动添加。并非每个词都有音标、中文或例句。免费默认读音是 Wiktionary IPA + 配套美式录音，可独立切换为 MW；英文解释和例句是主要必填内容，暂缺时可明确选择待补全收藏。
 
@@ -13,16 +13,16 @@
 ## DeepSeek 双语内容补全（可选）
 
 1. 在 https://platform.deepseek.com/api_keys 创建自己的 API Key，并确认账号可调用 API。
-2. 在已有 `.env.local` 填写 `DEEPSEEK_API_KEY=你的Key`，保留原 MW 配置。模型由 `DEEPSEEK_MODEL` 指定，默认 `deepseek-chat`。不要加 `VITE_` 前缀。
+2. 在已有 `.env.local` 填写 `DEEPSEEK_API_KEY=你的Key`，保留原 MW 配置。模型由 `DEEPSEEK_MODEL` 指定，默认 `deepseek-chat`。不要加 `VITE_` 前缀。按 [AI 权限配置](ai-access.md) 创建 Supabase 用户、关闭公开注册，补齐前端公开变量和 `AI_ALLOWED_EMAILS`；只有名单中的已确认邮箱登录后可使用 AI。
 3. 终端 Ctrl+C 停止当前 Vite，再运行 `npm run dev`（预览同样需要重启）。在“数据与设置 → DeepSeek 内容补全”刷新配置状态；“已配置”只说明服务器读取到变量，不代表真实鉴权已成功。
 4. 添加单词，查词后缺少内容会自动补全，或点击“DeepSeek 补全缺失内容”。失败显示配置/额度/网络提示，保留词典和个人输入。旧 MyMemory 译文可在编辑词条时点击“DeepSeek 重新翻译”后保存。真实调用取决于账号权限、额度、模型与网络，验证范围见 [验证记录](verification.md)。
-5. Cloudflare Pages 对应生产/预览环境将 `DEEPSEEK_API_KEY` 设置为 Secret、`DEEPSEEK_MODEL` 设置为服务端变量，再重新部署。Wrangler 本地 Functions 使用未提交的 `.dev.vars`；不要在网页填写密钥。
+5. Cloudflare Pages 对应生产/预览环境将 `DEEPSEEK_API_KEY` 设置为 Secret、`DEEPSEEK_MODEL` 设置为服务端变量，并增加 `SUPABASE_URL`、`SUPABASE_PUBLISHABLE_KEY`、`AI_ALLOWED_EMAILS`，再重新部署。运行时变量与本地构建变量的区别见 [AI 权限配置](ai-access.md#2-cloudflare-增加三个服务端变量)。Wrangler 本地 Functions 使用未提交的 `.dev.vars`；不要在网页填写密钥。
 
 请求只含当前单词及词义内容，不含复习历史。缓存、来源、兼容和模型接口说明见 [多词义与 DeepSeek](bilingual-learning.md)。
 
-## Supabase 账号与同步（可选）
+## Supabase 账号与同步（必需）
 
-完整步骤、五份 migration 顺序、邮箱/回调配置、首次上传及故障排查见 [云同步配置](cloud-sync.md)。两个 `VITE_SUPABASE_*` 值是构建时的公开变量；填写后必须重新 `npm run build`，再使用 Wrangler 上传新 `dist`。不配置时继续使用本机词库。
+完整步骤、六份 migration 顺序、邮箱/回调配置、首次上传及故障排查见 [云同步配置](cloud-sync.md)。两个 `VITE_SUPABASE_*` 值是构建时的公开变量；填写后必须重新 `npm run build`，再使用 Wrangler 上传新 `dist`。Cloudflare 的 `SUPABASE_URL`、`SUPABASE_PUBLISHABLE_KEY` 是所有接口必需的运行时配置，值与前端分别相同；`AI_ALLOWED_EMAILS` 额外限制 AI 使用者。未配置账号时不能进入学习页面。
 
 ## Merriam-Webster 音标与配套录音
 
@@ -34,7 +34,7 @@
 2. 本地复制 `.env.example` 为 `.env.local`，填写 `MERRIAM_WEBSTER_API_KEY=你的Key`，重启 `npm run dev`（预览同样需要重启）。Vite 只在服务器读取该变量，不使用 `VITE_` 前缀。不要提交 `.env.local`。部署时在 Cloudflare Pages 对应生产/预览环境设置同名 **Secret**，重新部署；Wrangler 本地 Functions 使用未提交的 `.dev.vars` 设置同名变量。
 3. 打开“数据与设置 → 默认音标与录音来源”，选择 Merriam-Webster；或在单词编辑器选择它。`/api/pronunciation?word=meditate&source=merriam-webster` 仅返回必要的读音数据；浏览器请求不包含 Key。没有 Key 返回 503 配置提示，凭据/网络失败不覆盖旧音标与录音。原中文、例句和 FSRS 状态保持不变。已实现读音适配；原 Key 实测属于 Learners，改为 learners 产品配置可成功返回 IPA 与录音；访问 Collegiate 被拒绝。内容接口现也读取该产品的一条简短释义及同词义例句，当前 Collegiate Key 已实测通过。
 4. MW 音标与真人录音必须成对取自同一 `prs` 对象，见 [发音来源规则](pronunciation.md)。查询失败、无结果、只有建议或缺录音时仍允许手动添加，播放回退要明确显示来源。
-5. API 响应 `no-store`，不保存完整 MW 响应/释义，音频默认仅在线播放。用户确认的少量简短释义/例句及读音用于个人学习，登录后保存到账号私人词库；在导出授权明确前，备份剔除 MW 文字、修改后的摘录、相关译文/AI 衍生内容及音标录音，其他开放内容/复习历史正常导出。免费配额不代表公开再分发许可，发布前核对账户条款及署名要求。
+5. API 响应 `no-store`，不保存完整 MW 原始响应，音频默认仅在线播放。用户确认的简短释义、例句及读音登录后保存到私人词库；个人 JSON 备份完整保留已保存的 MW、AI 及手动编辑内容、来源元数据和复习记录。勾选包含录音时也保存本设备已下载的 MP3，不在导出时发起新下载。
 
 若页面提示 `mw-auth-failed`，说明 Key 已被服务器读取，但 MW 拒绝该凭据或产品权限。MW 可能以 HTTP 200、纯文本 `Invalid API key. Not subscribed for this reference.` 返回此错误，因此 HTTP 200 不等于鉴权成功。登录 Developer Center，确认 Key 对应 **Collegiate Dictionary**（不是 Thesaurus / Learners 等其他产品），替换 `.env.local` 中的值并重启。不要将 Key 发到聊天、截图或提交仓库。网络/DNS 错误和配额错误会分别显示，不再统一显示为超时。
 
@@ -77,7 +77,11 @@ MERRIAM_WEBSTER_AUDIO_CACHE_LICENSED=true
 3. 启用账号时，为对应构建环境设置两个公开 Supabase 变量，修改后重新构建，并在 Supabase 中设置固定域名回调。若手动上传 dist，则需要先在本机构建环境设置变量。
 4. Pages 的 SPA fallback 可将未知路径交给根 `index.html`。本项目不提供顶层 `404.html`；部署后实测直接打开 `/words` 和 `/study`。
 5. 确保根目录 `functions/` 随源码发布，Pages 自动编译 `functions/api/dictionary.ts`；当前不需要 MW Key。安装当前稳定 Wrangler 后可在项目根目录运行 `npx wrangler pages dev dist` 联调。手动发布使用 `npx wrangler pages deploy dist --project-name <你的项目名>`，不要用仅上传静态文件的方式遗漏 Functions，也不要把 `/api/*` 重写成 HTML。
-6. 使用默认 `*.pages.dev` 或自己的 HTTPS 域名。部署后实际测试 `/api/dictionary?word=meditate` 返回 JSON、直接打开详情路由、配套录音和 iPhone 输入。账号配置完成后验证注册邮件、重置密码、两个账号隔离和登录保持。手动部署本项目使用 `npm run build` 后执行 `npx wrangler pages deploy dist --project-name word-forge --branch main`，生产分支需一致。
+6. 使用默认 `*.pages.dev` 或自己的 HTTPS 域名。部署后验证未登录访问 `/api/dictionary?word=meditate` 返回 401、页面跳转登录，登录后查词和配套录音成功、详情路由及 iPhone 输入可用。确认公开注册关闭、重置密码、两个账号隔离和 AI 邮箱名单。手动部署本项目使用 `npm run build` 后执行 `npx wrangler pages deploy dist --project-name word-forge --branch main`，生产分支需一致。
+
+### 本地正常、Pages 上所有词典请求立即 502
+
+检查是否仍部署旧版请求代码。Cloudflare Workers 不支持 `redirect: 'error'`，会在请求发出前抛出 TypeError；即使配置了正确 MW Key，也无法访问上游。当前服务端已改为 `manual` 并拒绝 3xx，不跟随重定向转发密钥；同样覆盖免费词典、录音、Supabase 验证和 DeepSeek。依据 [Cloudflare Request 文档](https://developers.cloudflare.com/workers/runtime-apis/request/#parameters) 实现，并在真实本地 workerd 运行时验证。此问题需要重新部署 Functions，修改 Key 或只刷新浏览器不能更新旧 Worker。
 
 ## iPhone 主屏幕安装（第三阶段完成后）
 

@@ -1,6 +1,8 @@
 import { normalizeLemma } from '../domain/learning'
 import type { LookupResult, PronunciationResult } from '../domain/content'
 import type { PronunciationSource } from '../stores/preferences'
+import { accountFetch } from './api'
+import { validateWordFrequency } from '../domain/word-frequency'
 export type { DictionaryPronunciation, LookupEntry, LookupResult } from '../domain/content'
 
 export interface DictionaryProvider {
@@ -9,8 +11,8 @@ export interface DictionaryProvider {
 
 export class OnlineDictionaryProvider implements DictionaryProvider {
   async lookup(word: string, signal?: AbortSignal): Promise<LookupResult> {
-    const timeout = AbortSignal.timeout(18000)
-    const response = await fetch(`/api/dictionary?word=${encodeURIComponent(normalizeLemma(word))}`, {
+    const timeout = AbortSignal.timeout(25000)
+    const response = await accountFetch(`/api/dictionary?word=${encodeURIComponent(normalizeLemma(word))}`, {
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       headers: { Accept: 'application/json' },
       cache: 'no-store',
@@ -20,6 +22,7 @@ export class OnlineDictionaryProvider implements DictionaryProvider {
     if (!response.ok) throw new Error(result.error || '查词失败，请重试或手动填写。')
     if (!Array.isArray(result.entries) || !Array.isArray(result.warnings)) throw new Error('词典返回格式异常，请重试。')
     if (result.headwords !== undefined && !Array.isArray(result.headwords)) throw new Error('词典返回格式异常，请重试。')
+    if (result.frequency !== undefined) result.frequency = validateWordFrequency(result.frequency)
     return result
   }
 }
@@ -27,8 +30,8 @@ export class OnlineDictionaryProvider implements DictionaryProvider {
 export const dictionary: DictionaryProvider = new OnlineDictionaryProvider()
 
 export async function lookupPronunciation(word: string, source: PronunciationSource, signal?: AbortSignal): Promise<PronunciationResult> {
-  const response = await fetch(`/api/pronunciation?${new URLSearchParams({ word: normalizeLemma(word), source })}`, {
-    signal: AbortSignal.any([AbortSignal.timeout(14000), ...(signal ? [signal] : [])]),
+  const response = await accountFetch(`/api/pronunciation?${new URLSearchParams({ word: normalizeLemma(word), source })}`, {
+    signal: AbortSignal.any([AbortSignal.timeout(20000), ...(signal ? [signal] : [])]),
     headers: { Accept: 'application/json' }, cache: 'no-store',
   })
   if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('发音服务暂不可用，请重试。')

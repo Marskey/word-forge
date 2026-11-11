@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import type { Page } from '@playwright/test'
 
 async function addMeditate(page: Page) {
   await page.goto('/words')
@@ -207,17 +208,19 @@ test('Again is due after a date change and is not lost after reload', async ({ p
   await expect(page.getByRole('button', { name: '开始练习 · 1 张卡片' })).toBeVisible()
 })
 
-test('works without network after loading and has no horizontal overflow', async ({ page, context }) => {
+test('requires connectivity to save an authenticated review and has no horizontal overflow', async ({ page, context }) => {
   await addMeditate(page)
   await startSpelling(page)
   await context.setOffline(true)
-  await expect(page.getByRole('status').filter({ hasText: '当前没有网络' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: '当前离线' })).toBeVisible()
   await page.getByLabel('英文拼写', { exact: true }).fill('meditate')
   await page.getByRole('button', { name: '检查拼写' }).click()
   await page.getByRole('button', { name: /Good/ }).click()
-  await expect(page.getByText('已保存 1 次复习')).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: '需要联网保存' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await context.setOffline(false)
+  await page.getByRole('button', { name: /Good/ }).click()
+  await expect(page.getByText('已保存 1 次复习')).toBeVisible()
 })
 
 test('stale reviews in another tab are rejected without duplicating history', async ({ page, context }) => {

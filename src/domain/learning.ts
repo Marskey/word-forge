@@ -2,6 +2,7 @@ import type { CardType, ReviewEvent, Snapshot, StudyCard, WordDraft } from './mo
 import type { WordEnrichment } from './content'
 import { validateSenses } from './senses'
 import { validateWordForms } from './word-forms'
+import { validateWordFrequency } from './word-frequency'
 
 export function normalizeLemma(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -28,6 +29,7 @@ export function validateWord(draft: WordDraft): WordDraft {
   const enrichment = draft.enrichment ? JSON.parse(JSON.stringify(draft.enrichment)) as WordEnrichment : undefined
   if (enrichment && enrichment.lemma !== lemma) throw new Error('词典结果对应的单词已改变，请重新查询。')
   if (enrichment?.wordForms !== undefined) enrichment.wordForms = validateWordForms(enrichment.wordForms)
+  if (enrichment?.frequency !== undefined) enrichment.frequency = validateWordFrequency(enrichment.frequency)
   const senses = draft.senses ? validateSenses(draft.senses) : undefined
   return { ...draft, lemma, meaningZh: draft.meaningZh.trim(), definition: draft.definition.trim(), exampleText: draft.exampleText.trim(), exampleTranslation: draft.exampleTranslation.trim(), phonetic: draft.phonetic.trim(), tags, ...(enrichment ? { enrichment } : {}), ...(senses ? { senses } : {}) }
 }

@@ -45,7 +45,7 @@ export function wiktionaryCredit(lemma: string): SourceCredit {
 }
 
 export function parseKaikki(body: string, lemma: string): LookupEntry[] {
-  return body.split('\n').filter(line => line.trim()).flatMap((line, index): LookupEntry[] => {
+  const entries = body.split('\n').filter(line => line.trim()).flatMap((line, index): LookupEntry[] => {
     const entry = object(JSON.parse(line))
     if (entry.lang_code !== 'en' || text(entry.word).toLowerCase() !== lemma) return []
     const usable = array(entry.senses).map(object).filter(sense =>
@@ -66,8 +66,9 @@ export function parseKaikki(body: string, lemma: string): LookupEntry[] {
       return { id, lemma, partOfSpeech: text(entry.pos), meaningZh, definition, phonetic, exampleText, exampleTranslation: '',
         enrichment: { lemma, entryId: id, pronunciation, sources: { definition: credit, ...(exampleText ? { exampleText: credit } : {}),
           ...(meaningZh ? { meaningZh: credit } : {}), ...(phonetic ? { phonetic: credit } : {}) } } }
-    }).sort((a, b) => Number(Boolean(b.exampleText)) - Number(Boolean(a.exampleText)))
-  }).slice(0, 8)
+    })
+  })
+  return entries
 }
 
 export function kaikkiUrl(lemma: string): URL {

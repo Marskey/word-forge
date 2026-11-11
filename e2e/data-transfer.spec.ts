@@ -1,7 +1,9 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, installStudyFixture } from './fixtures'
+import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { lookupFixture } from '../tests/fixtures/dictionary'
 import { audioCredit } from '../tests/fixtures/audio'
+import { fullBackupDraft, mwAudioCredit, mwPronunciation } from '../tests/fixtures/backup'
 
 const csv = 'word,meaningZh,definition,exampleText\r\nmeditate,冥想,to think quietly,I meditate every morning.\r\ngrow,成长,to become larger,Plants grow.\r\n MEDITATE ,重复词条,,\r\n'
 function file(name: string, text: string) { return { name, mimeType: 'application/octet-stream', buffer: Buffer.from(text) } }
@@ -85,6 +87,7 @@ test('migrates a downloaded recording and study progress through a JSON file int
 
   const context = await browser.newContext({ baseURL: 'http://127.0.0.1:4173', viewport: page.viewportSize()! })
   try {
+    await installStudyFixture(context)
     const target = await context.newPage()
     await mocks(target)
     await target.goto('/settings')
@@ -101,6 +104,59 @@ test('migrates a downloaded recording and study progress through a JSON file int
     await expect(target.getByText(/Wiktionary 美式真人录音 · 本地离线/)).toBeVisible()
     await expect(target.getByRole('button', { name: '播放发音', exact: true })).toBeEnabled()
     await expect(target.getByRole('alert')).toHaveCount(0)
+  } finally { await context.close() }
+})
+
+for (const includeAudio of [false, true]) test(`restores complete MW and AI content in a fresh browser (include audio: ${includeAudio})`, async ({ page, browser }) => {
+  await page.goto('/settings')
+  await expect(page.getByRole('button', { name: '导出 JSON 备份' })).toBeVisible()
+  const original = await page.evaluate(async ({ draft, credit, url, bytes }) => {
+    const databasePath = '/src/adapters/database.ts', audioPath = '/src/adapters/audio-cache.ts'
+    const { repository } = await import(/* @vite-ignore */ databasePath)
+    const { audioCacheRepository } = await import(/* @vite-ignore */ audioPath)
+    await repository.saveWord(draft)
+    const card = (await repository.snapshot()).cards.find((card: { cardType: string }) => card.cardType === 'spelling')
+    await repository.review({ id: crypto.randomUUID(), cardId: card.id, expectedVersion: card.version, reviewedAt: new Date().toISOString(),
+      isCorrect: true, answerText: 'meditate', rating: 3, responseMs: 600 })
+    await audioCacheRepository.put({ url, source: 'merriam-webster', credit, bytes: bytes.length, savedAt: new Date().toISOString(), data: new Uint8Array(bytes).buffer })
+    return repository.snapshot()
+  }, { draft: fullBackupDraft, credit: mwAudioCredit, url: mwPronunciation.recordingUrl!, bytes: Array.from(readFileSync(new URL('../tests/fixtures/audio-tone.mp3', import.meta.url))) })
+  await page.getByLabel('包含已下载的录音', { exact: true }).setChecked(includeAudio)
+  const downloading = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出 JSON 备份' }).click()
+  const stream = await (await downloading).createReadStream(), chunks: Buffer[] = []
+  for await (const chunk of stream!) chunks.push(Buffer.from(chunk))
+  const backup = Buffer.concat(chunks), exported = JSON.parse(backup.toString())
+  expect(exported.words).toEqual(original.words)
+  expect(exported.cards).toEqual(original.cards)
+  expect(exported.events).toEqual(original.events)
+  expect(exported.audio?.length ?? 0).toBe(includeAudio ? 1 : 0)
+
+  const context = await browser.newContext({ baseURL: 'http://127.0.0.1:4173', viewport: page.viewportSize()! })
+  try {
+    await installStudyFixture(context)
+    const target = await context.newPage(), lookups: string[] = []
+    await mocks(target)
+    target.on('request', request => { if (/\/api\/(?:dictionary|pronunciation)\?/.test(request.url()) || request.url().includes('/api/learning-content') && request.method() === 'POST') lookups.push(request.url()) })
+    await target.goto('/settings')
+    await target.getByLabel('导入文件', { exact: true }).setInputFiles({ name: 'complete.json', mimeType: 'application/json', buffer: backup })
+    await target.getByRole('button', { name: '确认导入' }).click()
+    await expect(target.getByRole('status').filter({ hasText: '已导入' })).toContainText(`1 个单词、1 条复习记录、${includeAudio ? 1 : 0} 份录音`)
+    await target.reload()
+    const restored = await target.evaluate(async () => {
+      const databasePath = '/src/adapters/database.ts', audioPath = '/src/adapters/audio-cache.ts'
+      const { repository } = await import(/* @vite-ignore */ databasePath)
+      const { audioCacheRepository } = await import(/* @vite-ignore */ audioPath)
+      return { ...await repository.snapshot(), audio: await audioCacheRepository.list() }
+    })
+    expect(restored.words[0]).toEqual({ ...original.words[0], id: restored.words[0].id })
+    expect(restored.cards).toHaveLength(3)
+    expect(restored.events).toHaveLength(1)
+    expect(restored.audio).toHaveLength(includeAudio ? 1 : 0)
+    await target.goto('/words')
+    await target.getByRole('link').filter({ has: target.getByRole('heading', { name: /^meditate/ }) }).click()
+    await expect(target.getByText(mwPronunciation.transcription, { exact: false }).first()).toBeVisible()
+    expect(lookups).toEqual([])
   } finally { await context.close() }
 })
 

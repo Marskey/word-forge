@@ -1,9 +1,54 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import type { Page } from '@playwright/test'
 import { lookupFixture } from '../tests/fixtures/dictionary'
 import { audioCredit, mp3 } from '../tests/fixtures/audio'
 import { readFileSync } from 'node:fs'
+import { mwAudioCredit, mwPronunciation } from '../tests/fixtures/backup'
 
 const headers = { 'Content-Type': 'audio/mpeg', 'X-WordForge-Audio-Credit': encodeURIComponent(JSON.stringify(audioCredit)) }
+
+test('MW starts while offline-policy lookup is pending and replays its temporary buffer without another request', async ({ page }) => {
+  let release = () => {}
+  const policy = new Promise<void>(resolve => { release = resolve })
+  let requests = 0, direct = 0
+  const tone = readFileSync(new URL('../tests/fixtures/audio-tone.mp3', import.meta.url))
+  const fixture = structuredClone(lookupFixture)
+  fixture.entries[0]!.enrichment.pronunciation = mwPronunciation
+  fixture.entries[0]!.phonetic = mwPronunciation.transcription
+  await page.route('https://media.merriam-webster.com/**', route => { direct++; return route.abort() })
+  await page.route('**/api/audio-download?**', async route => {
+    const params = new URL(route.request().url()).searchParams
+    if (params.has('capabilities')) { await policy; return route.fulfill({ json: { merriamWebster: false } }).catch(() => undefined) }
+    requests++
+    expect(params.get('playback')).toBe('1')
+    expect(route.request().headers().authorization).toMatch(/^Bearer /)
+    return route.fulfill({ headers: { ...headers, 'X-WordForge-Audio-Cache': '0', 'X-WordForge-Audio-Credit': encodeURIComponent(JSON.stringify(mwAudioCredit)) }, body: tone })
+  })
+  try {
+    await addWord(page, fixture)
+    const button = page.getByRole('button', { name: '播放发音', exact: true })
+    await expect(button).toBeEnabled()
+    expect(requests).toBe(0)
+    await button.click()
+    await expect(page.getByText('Merriam-Webster 美式真人录音 · 已缓冲', { exact: true })).toBeVisible()
+    await expect(button).toBeEnabled()
+    await button.click()
+    await expect(button).toBeEnabled()
+    expect(requests).toBe(1)
+    expect(direct).toBe(0)
+    expect(await page.evaluate(async () => {
+      const path = '/src/adapters/audio-cache.ts'
+      const { audioCacheRepository } = await import(/* @vite-ignore */ path)
+      return (await audioCacheRepository.list()).length
+    })).toBe(0)
+    release()
+    await page.reload()
+    await page.getByRole('button', { name: '播放发音', exact: true }).click()
+    await expect(page.getByText('Merriam-Webster 美式真人录音 · 已缓冲', { exact: true })).toBeVisible()
+    expect(requests).toBe(2)
+    expect(direct).toBe(0)
+  } finally { release() }
+})
 
 async function addWord(page: Page, fixture = lookupFixture) {
   await page.route('**/api/dictionary?**', route => route.fulfill({ json: fixture }))
@@ -66,6 +111,7 @@ test('downloads a paired recording, survives reload, plays offline in listening 
   await expect(page.getByText('meditate', { exact: true })).toHaveCount(0)
   await page.getByLabel('英文拼写', { exact: true }).fill('meditate')
   await page.getByRole('button', { name: '检查拼写' }).click()
+  await context.setOffline(false)
   await page.getByRole('button', { name: /Good/ }).click()
   await expect(page.getByText('已保存 1 次复习')).toBeVisible()
   await context.setOffline(false)
@@ -150,15 +196,15 @@ for (const source of ['wiktionary', 'merriam-webster'] as const) {
       requests++
       expect(params.get('url')).toBe(pronunciation.recordingUrl)
       expect(params.get('source')).toBe(source)
-      return route.fulfill({ headers: { ...headers, 'X-WordForge-Audio-Credit': encodeURIComponent(JSON.stringify(credit)) }, body: tone })
+      return route.fulfill({ headers: { ...headers, 'X-WordForge-Audio-Cache': '1', 'X-WordForge-Audio-Credit': encodeURIComponent(JSON.stringify(credit)) }, body: tone })
     })
     await page.addInitScript(() => {
       const activations: boolean[] = []
       Reflect.set(window, '__audioActivations', activations)
-      const resume = AudioContext.prototype.resume
-      AudioContext.prototype.resume = function() {
-        activations.push(navigator.userActivation.isActive)
-        return resume.call(this)
+      const play = HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play = function() {
+        if (this.src.startsWith('data:audio/wav')) activations.push(navigator.userActivation.isActive)
+        return play.call(this)
       }
     })
     await addWord(page, fixture)
@@ -166,7 +212,7 @@ for (const source of ['wiktionary', 'merriam-webster'] as const) {
     await page.getByRole('button', { name: '播放发音', exact: true }).click()
     await expect(page.getByText(/录音已下载/)).toBeVisible()
     await expect(page.getByText(/美式真人录音 · 已自动保存/, { exact: false })).toBeVisible()
-    // Button re-enables only after native Web Audio playback ends.
+    // Button re-enables only after the actual native recording ends.
     await expect(page.getByRole('button', { name: '播放发音', exact: true })).toBeEnabled()
     expect(requests).toBe(1)
     expect(directRequests).toBe(0)

@@ -12,22 +12,34 @@ import ContentCredit from './ContentCredit.vue'
 import PronunciationPicker from './PronunciationPicker.vue'
 import WordForms from './WordForms.vue'
 import HeadwordSuggestions from './HeadwordSuggestions.vue'
-import { isLegacyTranslation, needsAiCompletion, senseFromEntry, sensesFor, senseTextFields } from '../domain/senses'
+import { groupSenses, isLegacyTranslation, needsAiAssistance, needsAiCompletion, senseFromEntry, sensePriorityFor, sensesFor, senseTextFields, withPrimarySense } from '../domain/senses'
 import { aiCapabilities, generateLearningContent, mergeGenerated, type AiCapabilities } from '../adapters/learning-content'
+import SenseGroups from './SenseGroups.vue'
+import WordFrequency from './WordFrequency.vue'
+import { parseTags, suggestedTags } from '../domain/tags'
 
 const props = defineProps<{ word?: Word; initialLemma?: string }>()
 const emit = defineEmits<{ close: []; saved: [id: string] }>()
 const store = useLibrary()
+const initialWord = props.word ? withPrimarySense(props.word) : undefined
 const lemma = ref(props.word?.lemma ?? props.initialLemma ?? '')
-const meaningZh = ref(props.word?.meaningZh ?? '')
+const meaningZh = ref(initialWord?.meaningZh ?? '')
 const phonetic = ref(props.word?.phonetic ?? '')
-const definition = ref(props.word?.definition ?? '')
-const exampleText = ref(props.word?.exampleText ?? '')
-const exampleTranslation = ref(props.word?.exampleTranslation ?? '')
+const definition = ref(initialWord?.definition ?? '')
+const exampleText = ref(initialWord?.exampleText ?? '')
+const exampleTranslation = ref(initialWord?.exampleTranslation ?? '')
 const tags = ref(props.word?.tags.join(', ') ?? '')
-const partOfSpeech = ref(props.word?.partOfSpeech ?? props.word?.senses?.[0]?.partOfSpeech ?? '')
-const primarySenseId = ref(props.word?.senses?.[0]?.id ?? 'legacy')
-const extraSenses = ref<WordSense[]>(props.word ? JSON.parse(JSON.stringify(sensesFor(props.word).slice(1))) as WordSense[] : [])
+const selectedTags = computed(() => parseTags(tags.value))
+const tagSuggestions = computed(() => suggestedTags(store.data.words, selectedTags.value))
+function toggleTag(tag: string) {
+  const selected = selectedTags.value
+  if (selected.includes(tag)) tags.value = selected.filter(value => value !== tag).join(', ')
+  else if (selected.length < 10) tags.value = [...selected, tag].join(', ')
+}
+const partOfSpeech = ref(initialWord?.partOfSpeech ?? initialWord?.senses?.[0]?.partOfSpeech ?? '')
+const primarySenseId = ref(initialWord?.senses?.[0]?.id ?? 'legacy')
+const learningPriority = ref<WordSense['learningPriority']>(initialWord?.senses?.[0]?.learningPriority)
+const extraSenses = ref<WordSense[]>(initialWord ? JSON.parse(JSON.stringify(sensesFor(initialWord).slice(1))) as WordSense[] : [])
 const aiConfig = ref<AiCapabilities>()
 const aiBusy = ref(false)
 const aiError = ref('')
@@ -39,7 +51,7 @@ function loadAiConfig(): Promise<AiCapabilities> {
   aiConfigRequest ??= aiCapabilities().then(config => { aiConfig.value = config; return config }).catch(error => { aiConfigRequest = undefined; throw error })
   return aiConfigRequest
 }
-const enrichment = ref<WordEnrichment | undefined>(props.word?.enrichment ? JSON.parse(JSON.stringify(props.word.enrichment)) as WordEnrichment : undefined)
+const enrichment = ref<WordEnrichment | undefined>(initialWord?.enrichment ? JSON.parse(JSON.stringify(initialWord.enrichment)) as WordEnrichment : undefined)
 const fields = { meaningZh, phonetic, definition, exampleText, exampleTranslation }
 const dirty = new Set<ContentField>()
 if (props.word) for (const field of Object.keys(fields) as ContentField[]) {
@@ -64,9 +76,22 @@ const detailsVisible = ref(Boolean(props.word))
 const saving = ref(false)
 const dialog = ref<HTMLDialogElement>()
 const first = ref<HTMLInputElement>()
+const senseGroups = ref<InstanceType<typeof SenseGroups>>()
 const duplicate = computed(() => store.data.words.find(w => w.lemma === normalizeLemma(lemma.value) && w.id !== props.word?.id))
 const missingContent = computed(() => [!definition.value.trim() ? '英文解释' : '', !exampleText.value.trim() ? '英文例句' : '', ...extraSenses.value.flatMap((sense, index) => [!sense.definition.trim() ? `词义 ${index + 2} 英文解释` : '', !sense.exampleText.trim() ? `词义 ${index + 2} 英文例句` : ''])].filter(Boolean))
 const hasLegacyTranslations = computed(() => [currentSense(), ...extraSenses.value].some(sense => senseTextFields.some(field => isLegacyTranslation(sense, field))))
+const editorSenses = computed(() => [currentSense(), ...extraSenses.value])
+const needsCompletion = computed(() => editorSenses.value.some(needsAiAssistance))
+const priorityOnly = computed(() => needsCompletion.value && !editorSenses.value.some(needsAiCompletion))
+const aiDisabledReason = computed(() => {
+  if (aiBusy.value) return 'DeepSeek 正在补全…'
+  if (loading.value) return '等待查词完成'
+  if (saving.value) return '正在保存，请稍候'
+  if (!lemma.value.trim()) return '请先输入单词'
+  if (duplicate.value) return '单词已在词库中'
+  if (!needsCompletion.value) return '内容已齐全，无需补全'
+  return ''
+})
 const pronunciation = computed(() => pronunciationFor({ lemma: normalizeLemma(lemma.value), phonetic: phonetic.value, enrichment: enrichment.value }))
 const phoneticSourceLabel = computed(() => phoneticLabel({ lemma: normalizeLemma(lemma.value), phonetic: phonetic.value, enrichment: enrichment.value }))
 let previousFocus: HTMLElement | null = null
@@ -86,11 +111,13 @@ function cancelLookup() {
 
 function currentSense(): WordSense {
   return { id: primarySenseId.value, partOfSpeech: partOfSpeech.value, definition: definition.value, meaningZh: meaningZh.value,
-    exampleText: exampleText.value, exampleTranslation: exampleTranslation.value, sources: { ...enrichment.value?.sources }, pronunciation: pronunciation.value }
+    exampleText: exampleText.value, exampleTranslation: exampleTranslation.value, sources: { ...enrichment.value?.sources }, pronunciation: pronunciation.value,
+    ...(learningPriority.value ? { learningPriority: learningPriority.value } : {}) }
 }
 function applySense(sense: WordSense) {
   primarySenseId.value = sense.id
   partOfSpeech.value = sense.partOfSpeech
+  learningPriority.value = sense.learningPriority
   for (const field of senseTextFields) fields[field].value = sense[field]
   const sources = { ...enrichment.value?.sources }
   const phoneticCredit = sources.phonetic
@@ -112,14 +139,13 @@ function editExtra(sense: WordSense, field: ContentField) {
   if (sense.sources[field]) sense.sources[field] = { ...sense.sources[field], modified: true }
 }
 function addSense() {
-  if (extraSenses.value.length >= 11) return
   extraSenses.value.push({ id: crypto.randomUUID(), partOfSpeech: '', definition: '', meaningZh: '', exampleText: '', exampleTranslation: '', sources: {} })
 }
 async function completeWithAi() {
-  if (aiBusy.value || !normalizeLemma(lemma.value) || duplicate.value) return
+  if (aiBusy.value || !normalizeLemma(lemma.value) || duplicate.value || !needsCompletion.value) return
   aiBusy.value = true
   aiError.value = ''
-  aiStatus.value = 'DeepSeek 正在补全，请稍候…'
+  aiStatus.value = priorityOnly.value ? 'DeepSeek 正在评估学习优先级，请稍候…' : 'DeepSeek 正在补全，请稍候…'
   const requestId = generation
   const word = normalizeLemma(lemma.value)
   const pending = new AbortController()
@@ -127,10 +153,6 @@ async function completeWithAi() {
   try {
     const current = [currentSense(), ...extraSenses.value]
     const contentFields = ['partOfSpeech', ...senseTextFields] as const
-    if (!current.some(needsAiCompletion)) {
-      aiStatus.value = '当前词义内容已齐全，无需补全；未发送生成请求。'
-      return
-    }
     const config = await loadAiConfig()
     aiConfig.value = config
     const seeds: WordSense[] = current.some(sense => sense.definition || sense.meaningZh || sense.exampleText || sense.partOfSpeech) ? JSON.parse(JSON.stringify(current)) as WordSense[] : []
@@ -148,9 +170,14 @@ async function completeWithAi() {
       return total + contentFields.filter(field => sense[field].trim() && (!previous?.[field].trim()
         || (field !== 'partOfSpeech' && isLegacyTranslation(previous, field) && sense.sources[field]?.name === 'DeepSeek AI 生成'))).length
     }, 0)
-    if (merged[0]) { applySense(merged[0]); extraSenses.value = merged.slice(1) }
-    aiStatus.value = filled
-      ? `已补全 ${filled} 个字段，请核对内容并${props.word ? '保存修改' : '添加到词库'}。`
+    const prioritized = merged.filter(sense => {
+      const previous = latest.find(value => value.id === sense.id)
+      return sensePriorityFor(sense) && (!previous || !sensePriorityFor(previous))
+    }).length
+    const primary = groupSenses(merged).visible[0]?.sense
+    if (primary) { applySense(primary); extraSenses.value = merged.filter(sense => sense.id !== primary.id) }
+    aiStatus.value = filled || prioritized
+      ? `${[filled ? `已补全 ${filled} 个字段` : '', prioritized ? `已评估 ${prioritized} 个词义的学习优先级` : ''].filter(Boolean).join('，')}，请核对内容并${props.word ? '保存修改' : '添加到词库'}。`
       : '本次未补入新内容。缺失字段仍未补齐；已有内容和你的修改已保留，可重试或手动填写。'
   } catch (e) {
     if (!pending.signal.aborted && requestId === generation) {
@@ -199,9 +226,11 @@ function applyEntry(entry: LookupEntry) {
     } else fields[field].value = entry[field]
   }
   if (dirty.has('phonetic')) next.pronunciation = previous?.pronunciation
+  next.frequency ??= previous?.lemma === entry.lemma ? previous.frequency : undefined
   enrichment.value = next
   partOfSpeech.value = entry.partOfSpeech
   primarySenseId.value = entry.id
+  learningPriority.value = undefined
   selectedId.value = entry.id
   detailsVisible.value = true
 }
@@ -227,11 +256,12 @@ async function lookup() {
       const selected = result.entries.find(e => e.meaningZh) ?? result.entries[0]
       const oldSenses = [currentSense(), ...extraSenses.value]
       applyEntry(selected)
+      learningPriority.value = oldSenses.find(sense => sense.id === selected.id)?.learningPriority
       const additions = result.entries.filter(entry => entry.id !== selected.id).map(senseFromEntry)
       extraSenses.value = additions.map(sense => {
         const existing = oldSenses.find(old => old.id === sense.id)
         if (!existing) return sense
-        const next = { ...sense, sources: { ...sense.sources } }
+        const next = { ...sense, sources: { ...sense.sources }, learningPriority: existing.learningPriority }
         for (const field of senseTextFields) if (existing[field] && (existing.sources[field]?.modified || !existing.sources[field])) { next[field] = existing[field]; next.sources[field] = existing.sources[field] }
         return next
       })
@@ -243,6 +273,7 @@ async function lookup() {
       if (result.wordForms?.length) enrichment.value = { lemma: word, entryId: `mw-forms:${word}`, sources: {}, ...enrichment.value, wordForms: result.wordForms }
       lookupError.value = result.warnings[0] ?? '暂未找到这个单词，可以检查拼写或手动填写。'
     }
+    if (result.frequency) enrichment.value = { lemma: word, entryId: `frequency:${word}`, sources: {}, ...enrichment.value, frequency: result.frequency }
   } catch (e) {
     if (requestId !== generation) return
     lookupError.value = e instanceof Error && e.name !== 'TimeoutError' && e.name !== 'AbortError' ? e.message : '查词超时，请重试或手动填写。'
@@ -250,7 +281,7 @@ async function lookup() {
     if (requestId === generation) {
       loading.value = false
       const config = await loadAiConfig().catch(() => undefined)
-      if (requestId === generation && !headwords.value.length && config?.configured && [currentSense(), ...extraSenses.value].some(needsAiCompletion)) void completeWithAi()
+      if (requestId === generation && !headwords.value.length && config?.configured && editorSenses.value.some(needsAiAssistance)) void completeWithAi()
     }
   }
 }
@@ -265,7 +296,7 @@ async function lookupHeadword(word: string) {
   await lookup()
 }
 
-function changeEntry(event: Event) {
+async function changeEntry(event: Event) {
   const entry = entries.value.find(e => e.id === (event.target as HTMLSelectElement).value)
   if (entry) {
     const previous = currentSense()
@@ -273,6 +304,8 @@ function changeEntry(event: Event) {
     extraSenses.value = extraSenses.value.filter(sense => sense.id !== entry.id)
     if (previous.id !== next.id) extraSenses.value.unshift(previous)
     applySense(next)
+    await nextTick()
+    senseGroups.value?.reveal(next.id)
   }
 }
 
@@ -296,6 +329,7 @@ watch(lemma, (value, oldValue) => {
   aiError.value = ''
   extraSenses.value = []
   primarySenseId.value = 'legacy'
+  learningPriority.value = undefined
   partOfSpeech.value = ''
   if (enrichment.value) {
     for (const field of Object.keys(fields) as ContentField[]) {
@@ -326,8 +360,8 @@ async function save(allowIncomplete = false) {
   saving.value = true
   error.value = ''
   try {
-    const word = await store.saveWord({ lemma: lemma.value, meaningZh: meaningZh.value, phonetic: phonetic.value, definition: definition.value, exampleText: exampleText.value, exampleTranslation: exampleTranslation.value, tags: tags.value.split(/[,，]/), enrichment: enrichment.value,
-      partOfSpeech: partOfSpeech.value, senses: [currentSense(), ...extraSenses.value] }, props.word?.id, props.word?.updatedAt)
+    const word = await store.saveWord(withPrimarySense({ lemma: lemma.value, meaningZh: meaningZh.value, phonetic: phonetic.value, definition: definition.value, exampleText: exampleText.value, exampleTranslation: exampleTranslation.value, tags: selectedTags.value, enrichment: enrichment.value,
+      partOfSpeech: partOfSpeech.value, senses: [currentSense(), ...extraSenses.value] }), props.word?.id, props.word?.updatedAt)
     store.notice = missingContent.value.length ? '已收藏为待补全单词，可在详情页重新查词；学习进度已保留。' : props.word ? '单词已更新，学习进度已保留。' : '单词已添加，3 张独立学习卡片已准备好。'
     emit('saved', word.id)
   } catch (e) { error.value = e instanceof Error ? e.message : '保存失败，请重试。' }
@@ -336,51 +370,79 @@ async function save(allowIncomplete = false) {
 </script>
 
 <template>
-  <dialog ref="dialog" class="word-dialog" aria-labelledby="editor-title" @cancel.prevent="!saving && emit('close')">
+  <dialog ref="dialog" class="word-dialog" :class="{ 'word-dialog-expanded': detailsVisible }" aria-labelledby="editor-title" @cancel.prevent="!saving && emit('close')">
     <form class="editor-form" @submit.prevent="save()">
-      <div class="flex items-start justify-between gap-4">
-        <div><h2 id="editor-title">{{ word ? '编辑单词' : '添加单词' }}</h2></div>
+      <header class="editor-header">
+        <h2 id="editor-title">{{ word ? '编辑单词' : '添加单词' }}</h2>
         <button type="button" class="icon-btn" aria-label="关闭" :disabled="saving" @click="emit('close')"><AppIcon name="close" /></button>
+      </header>
+      <div class="editor-body">
+        <div class="editor-word-fields" :class="{ 'editor-field-grid': detailsVisible }">
+          <label class="editor-word-field">英文单词 <span class="required">*</span><input ref="first" v-model="lemma" required maxlength="100" autocomplete="off" autocapitalize="none" autocorrect="off" :spellcheck="false" placeholder="例如 meditate，输入后自动查词" lang="en" @compositionstart="composing = true; cancelLookup()" @compositionend="composing = false" @keydown.enter.prevent="!composing && (detailsVisible ? save() : lookup())" /></label>
+          <label v-if="detailsVisible">词性（Part of Speech）<input v-model="partOfSpeech" maxlength="80" placeholder="例如 verb、adjective、noun" lang="en" /></label>
+        </div>
+        <p v-if="duplicate" class="error-text">此单词已在词库中{{ duplicate.archivedAt ? '（已归档）' : '' }}，请编辑已有单词。</p>
+        <WordFrequency :lemma="normalizeLemma(lemma)" :enrichment="enrichment" />
+        <HeadwordSuggestions :headwords="headwords" :disabled="loading || pronunciationLoading || saving" @select="lookupHeadword" />
+        <div class="editor-pronunciation" :class="{ 'editor-field-grid': detailsVisible }">
+          <PronunciationPicker :lemma="lemma" :current="pronunciation" :revision="phoneticRevision" :automatic="!word && !manual && (entries.length > 0 || !!enrichment?.wordForms?.length || enrichment?.sources.definition?.name === 'DeepSeek AI 生成')" :allow-automatic-reference="!word && phoneticRevision === 0" :ai-reference="enrichment?.sources.phonetic?.name === 'DeepSeek AI 生成'" @apply="applyPronunciation" @reference="applyPhoneticReference" @busy="pronunciationLoading = $event" @headword="lookupHeadword" />
+          <div v-if="detailsVisible" class="editor-pronunciation-value">
+            <label>发音标注 <span class="optional">{{ phoneticSourceLabel }}</span><input v-model="phonetic" maxlength="200" placeholder="有可用音标时自动填入" @input="edited('phonetic')" /><ContentCredit :credit="enrichment?.sources.phonetic" /></label>
+            <AudioButton v-if="enrichment" :text="normalizeLemma(lemma)" :pronunciation="pronunciation" label="试听发音" />
+          </div>
+        </div>
+        <div v-if="loading" role="status" class="lookup-status"><span class="lookup-spinner" />正在查找释义、音标和例句…</div>
+        <div class="editor-tools">
+          <div class="ai-completion">
+            <button type="button" class="btn btn-soft" :disabled="!!aiDisabledReason" @click="completeWithAi">{{ aiDisabledReason || (hasLegacyTranslations ? 'DeepSeek 重新翻译' : priorityOnly ? 'DeepSeek 评估学习优先级' : 'DeepSeek 补全缺失内容') }}</button>
+            <span v-if="aiStatus" role="status" class="settings-hint">{{ aiStatus }}</span>
+          </div>
+          <button v-if="detailsVisible" type="button" class="text-link editor-lookup-again" :disabled="loading || !!duplicate" @click="lookup"><AppIcon name="search" :size="14" />重新查词</button>
+        </div>
+        <p v-if="aiError" role="alert" class="error-text">{{ aiError }}</p>
+        <div v-if="lookupError" role="alert" class="lookup-message"><span>{{ lookupError }}</span><button type="button" class="text-link" :disabled="loading" @click="lookup">重新查询</button><button type="button" class="text-link" @click="manualMode">手动填写</button></div>
+        <label v-if="entries.length > 1" class="lookup-choice">选择词性 / 词义<select :value="selectedId" @change="changeEntry"><option v-for="entry in entries" :key="entry.id" :value="entry.id">{{ entry.partOfSpeech }} · {{ entry.definition }}</option></select></label>
+        <template v-if="detailsVisible">
+          <SenseGroups ref="senseGroups" :senses="editorSenses" v-slot="{ sense, index }">
+          <section v-if="index === 0" class="editor-sense" aria-labelledby="editor-primary-sense">
+            <h3 id="editor-primary-sense">词义 1</h3>
+            <div class="editor-field-grid">
+              <label>简单英文解释 <span class="required">*</span><textarea v-model="definition" required maxlength="1000" rows="2" placeholder="查词后自动填入当前词义的英文解释" lang="en" @input="edited('definition')" /><ContentCredit :credit="enrichment?.sources.definition" /></label>
+              <label>中文核心释义 <span class="required">*</span><textarea v-model="meaningZh" required maxlength="500" rows="2" placeholder="自动查询后填入，也可以修改" @input="edited('meaningZh')" /><ContentCredit :credit="enrichment?.sources.meaningZh" /></label>
+            </div>
+            <div class="editor-field-grid editor-examples">
+              <label>英文例句 <span class="required">*</span><textarea v-model="exampleText" required maxlength="2000" rows="3" placeholder="查词后自动填入例句" lang="en" @input="edited('exampleText')" /><ContentCredit :credit="enrichment?.sources.exampleText" /></label>
+              <label>例句翻译<textarea v-model="exampleTranslation" maxlength="2000" rows="3" placeholder="有译文时自动填入" @input="edited('exampleTranslation')" /><ContentCredit :credit="enrichment?.sources.exampleTranslation" /></label>
+            </div>
+          </section>
+          <section v-else class="editor-sense additional-sense">
+            <div class="sense-heading"><h3>词义 {{ index + 1 }}</h3><button type="button" class="text-link" @click="extraSenses.splice(index - 1, 1)">移除此词义</button></div>
+            <label class="editor-sense-pos">词义 {{ index + 1 }} 词性<input v-model="sense.partOfSpeech" maxlength="80" lang="en" /></label>
+            <div class="editor-field-grid">
+              <label>词义 {{ index + 1 }} 英文释义<textarea v-model="sense.definition" maxlength="1000" rows="2" lang="en" @input="editExtra(sense, 'definition')" /><ContentCredit :credit="sense.sources.definition" /></label>
+              <label>词义 {{ index + 1 }} 中文释义<textarea v-model="sense.meaningZh" maxlength="500" rows="2" @input="editExtra(sense, 'meaningZh')" /><ContentCredit :credit="sense.sources.meaningZh" /></label>
+            </div>
+            <div class="editor-field-grid editor-examples">
+              <label>词义 {{ index + 1 }} 英文例句<textarea v-model="sense.exampleText" maxlength="2000" rows="3" lang="en" @input="editExtra(sense, 'exampleText')" /><ContentCredit :credit="sense.sources.exampleText" /></label>
+              <label>词义 {{ index + 1 }} 例句翻译<textarea v-model="sense.exampleTranslation" maxlength="2000" rows="3" @input="editExtra(sense, 'exampleTranslation')" /><ContentCredit :credit="sense.sources.exampleTranslation" /></label>
+            </div>
+          </section>
+          </SenseGroups>
+          <button type="button" class="btn btn-outline editor-add-sense" :disabled="aiBusy" @click="addSense"><AppIcon name="plus" :size="16" />添加另一个词义</button>
+          <div class="editor-tags">
+            <label>标签 <span class="optional">用逗号分隔</span><input v-model="tags" maxlength="310" placeholder="game, work, daily" /></label>
+            <div class="tag-suggestions" role="group" aria-label="常用标签">
+              <button v-for="tag in tagSuggestions" :key="tag" type="button" class="tag-choice" :aria-pressed="selectedTags.includes(tag)" :disabled="saving || (!selectedTags.includes(tag) && selectedTags.length >= 10)" @click="toggleTag(tag)">{{ tag }}</button>
+            </div>
+            <p v-if="selectedTags.length >= 10" class="error-text">最多选择 10 个标签，可取消已选标签。</p>
+          </div>
+          <div v-if="missingContent.length" class="lookup-message"><span>待补全：{{ missingContent.join('、') }}。优先重新查词；词典不可用时也能先保留这个单词。</span><button type="button" class="text-link" :disabled="saving || loading || pronunciationLoading || aiBusy || !!duplicate || !meaningZh.trim()" @click="save(true)">先收藏，稍后补全</button></div>
+        </template>
+        <WordForms :forms="enrichment?.wordForms" />
+        <ul v-if="warnings.length && entries.length" class="lookup-warnings"><li v-for="warning in warnings" :key="warning">{{ warning }}</li></ul>
+        <p v-if="error" role="alert" class="alert alert-error">{{ error }}</p>
       </div>
-      <label>英文单词 <span class="required">*</span><input ref="first" v-model="lemma" required maxlength="100" autocomplete="off" autocapitalize="none" autocorrect="off" :spellcheck="false" placeholder="例如 meditate，输入后自动查词" lang="en" @compositionstart="composing = true; cancelLookup()" @compositionend="composing = false" @keydown.enter.prevent="!composing && (detailsVisible ? save() : lookup())" /></label>
-      <p v-if="duplicate" class="error-text">此单词已在词库中{{ duplicate.archivedAt ? '（已归档）' : '' }}，请编辑已有单词。</p>
-      <HeadwordSuggestions :headwords="headwords" :disabled="loading || pronunciationLoading || saving" @select="lookupHeadword" />
-      <PronunciationPicker :lemma="lemma" :current="pronunciation" :revision="phoneticRevision" :automatic="!word && !manual && (entries.length > 0 || !!enrichment?.wordForms?.length || enrichment?.sources.definition?.name === 'DeepSeek AI 生成')" :allow-automatic-reference="!word && phoneticRevision === 0" :ai-reference="enrichment?.sources.phonetic?.name === 'DeepSeek AI 生成'" @apply="applyPronunciation" @reference="applyPhoneticReference" @busy="pronunciationLoading = $event" @headword="lookupHeadword" />
-      <template v-if="detailsVisible">
-        <label>发音标注 <span class="optional">{{ phoneticSourceLabel }}</span><input v-model="phonetic" maxlength="200" placeholder="有可用音标时自动填入" @input="edited('phonetic')" /><ContentCredit :credit="enrichment?.sources.phonetic" /></label>
-        <AudioButton v-if="enrichment" :text="normalizeLemma(lemma)" :pronunciation="pronunciation" label="试听发音" />
-      </template>
-      <div v-if="loading" role="status" class="lookup-status"><span class="lookup-spinner" />正在查找释义、音标和例句…</div>
-      <div class="ai-completion">
-        <button type="button" class="btn btn-soft" :disabled="aiBusy || loading || saving || !lemma.trim() || !!duplicate" @click="completeWithAi">{{ aiBusy ? 'DeepSeek 正在补全…' : hasLegacyTranslations ? 'DeepSeek 重新翻译' : 'DeepSeek 补全缺失内容' }}</button>
-        <span v-if="aiStatus" role="status" class="settings-hint">{{ aiStatus }}</span>
-      </div>
-      <p v-if="aiError" role="alert" class="error-text">{{ aiError }}</p>
-      <WordForms :forms="enrichment?.wordForms" />
-      <div v-if="lookupError" role="alert" class="lookup-message"><span>{{ lookupError }}</span><button type="button" class="text-link" :disabled="loading" @click="lookup">重新查询</button><button type="button" class="text-link" @click="manualMode">手动填写</button></div>
-      <div v-if="detailsVisible" class="lookup-tools"><span>{{ missingContent.length ? '学习内容待补全' : enrichment ? '已自动填好，可直接收藏或修改' : '核对学习内容' }}</span><button type="button" class="text-link" :disabled="loading || !!duplicate" @click="lookup"><AppIcon name="search" :size="14" />重新查词</button></div>
-      <label v-if="entries.length > 1" class="lookup-choice">选择词性 / 词义<select :value="selectedId" @change="changeEntry"><option v-for="entry in entries" :key="entry.id" :value="entry.id">{{ entry.partOfSpeech }} · {{ entry.definition }}</option></select></label>
-      <template v-if="detailsVisible">
-        <label>词性（Part of Speech）<input v-model="partOfSpeech" maxlength="80" placeholder="例如 verb、adjective、noun" lang="en" /></label>
-        <label>简单英文解释 <span class="required">*</span><textarea v-model="definition" required maxlength="1000" rows="2" placeholder="查词后自动填入当前词义的英文解释" lang="en" @input="edited('definition')" /><ContentCredit :credit="enrichment?.sources.definition" /></label>
-        <label>中文核心释义 <span class="required">*</span><input v-model="meaningZh" required maxlength="500" placeholder="自动查询后填入，也可以修改" @input="edited('meaningZh')" /><ContentCredit :credit="enrichment?.sources.meaningZh" /></label>
-        <label>英文例句 <span class="required">*</span><textarea v-model="exampleText" required maxlength="2000" rows="2" placeholder="查词后自动填入例句" lang="en" @input="edited('exampleText')" /><ContentCredit :credit="enrichment?.sources.exampleText" /></label>
-        <label>例句翻译<input v-model="exampleTranslation" maxlength="2000" placeholder="有译文时自动填入" @input="edited('exampleTranslation')" /><ContentCredit :credit="enrichment?.sources.exampleTranslation" /></label>
-        <section v-for="(sense, index) in extraSenses" :key="sense.id" class="additional-sense">
-          <div class="sense-heading"><h3>词义 {{ index + 2 }}</h3><button type="button" class="text-link" @click="extraSenses.splice(index, 1)">移除此词义</button></div>
-          <label>词义 {{ index + 2 }} 词性<input v-model="sense.partOfSpeech" maxlength="80" lang="en" /></label>
-          <label>词义 {{ index + 2 }} 英文释义<textarea v-model="sense.definition" maxlength="1000" rows="2" lang="en" @input="editExtra(sense, 'definition')" /><ContentCredit :credit="sense.sources.definition" /></label>
-          <label>词义 {{ index + 2 }} 中文释义<input v-model="sense.meaningZh" maxlength="500" @input="editExtra(sense, 'meaningZh')" /><ContentCredit :credit="sense.sources.meaningZh" /></label>
-          <label>词义 {{ index + 2 }} 英文例句<textarea v-model="sense.exampleText" maxlength="2000" rows="2" lang="en" @input="editExtra(sense, 'exampleText')" /><ContentCredit :credit="sense.sources.exampleText" /></label>
-          <label>词义 {{ index + 2 }} 例句翻译<input v-model="sense.exampleTranslation" maxlength="2000" @input="editExtra(sense, 'exampleTranslation')" /><ContentCredit :credit="sense.sources.exampleTranslation" /></label>
-        </section>
-        <button type="button" class="text-link" :disabled="extraSenses.length >= 11 || aiBusy" @click="addSense">添加另一个词义</button>
-        <label>标签 <span class="optional">用逗号分隔</span><input v-model="tags" maxlength="310" placeholder="game, work, daily" /></label>
-        <div v-if="missingContent.length" class="lookup-message"><span>待补全：{{ missingContent.join('、') }}。优先重新查词；词典不可用时也能先保留这个单词。</span><button type="button" class="text-link" :disabled="saving || loading || pronunciationLoading || aiBusy || !!duplicate || !meaningZh.trim()" @click="save(true)">先收藏，稍后补全</button></div>
-      </template>
-      <ul v-if="warnings.length && entries.length" class="lookup-warnings"><li v-for="warning in warnings" :key="warning">{{ warning }}</li></ul>
-      <p v-if="error" role="alert" class="alert alert-error">{{ error }}</p>
-      <div class="editor-footer"><button v-if="!detailsVisible" type="button" class="btn btn-ghost" @click="manualMode">手动填写</button><button v-else type="button" class="btn btn-ghost" :disabled="saving" @click="emit('close')">取消</button><button type="submit" class="btn btn-primary" :disabled="saving || loading || pronunciationLoading || aiBusy || !!duplicate || !lemma.trim()"><AppIcon :name="detailsVisible ? 'plus' : 'search'" :size="17" />{{ loading ? '正在查词…' : saving ? '保存中…' : !detailsVisible ? '查词并补全' : word ? '保存修改' : '添加到词库' }}</button></div>
+      <footer class="editor-footer"><button v-if="!detailsVisible" type="button" class="btn btn-ghost" @click="manualMode">手动填写</button><button v-else type="button" class="btn btn-ghost" :disabled="saving" @click="emit('close')">取消</button><button type="submit" class="btn btn-primary" :disabled="saving || loading || pronunciationLoading || aiBusy || !!duplicate || !lemma.trim()"><AppIcon :name="detailsVisible ? 'plus' : 'search'" :size="17" />{{ loading ? '正在查词…' : saving ? '保存中…' : !detailsVisible ? '查词并补全' : word ? '保存修改' : '添加到词库' }}</button></footer>
     </form>
   </dialog>
 </template>

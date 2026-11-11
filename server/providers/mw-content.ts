@@ -116,6 +116,5 @@ export function parseMwContent(value: unknown, lemma: string, product: MerriamWe
       })
     }
   }
-  // Prefer a complete sense, retaining sense/example pairing and limiting excerpts.
-  return result.slice(0, 6).sort((a, b) => Number(Boolean(b.exampleText)) - Number(Boolean(a.exampleText)))
+  return result
 }

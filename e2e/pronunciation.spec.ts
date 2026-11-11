@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 import { lookupFixture } from '../tests/fixtures/dictionary'
 
 const choices = [
@@ -221,7 +221,7 @@ test('collegiate explains its unmatched IPA and can switch directly to paired MW
     Object.defineProperty(window, 'Audio', { value: class {
       src = ''; onended: (() => void) | null = null; onerror = null
       pause() {} load() {} removeAttribute() {}
-      async play() { recordings.push(this.src); setTimeout(() => this.onended?.(), 10) }
+      async play() { if (this.src.startsWith('data:')) return; recordings.push(this.src); setTimeout(() => this.onended?.(), 10) }
     } })
   })
   const dialog = await editor(page, fixture)

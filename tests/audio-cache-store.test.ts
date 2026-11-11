@@ -68,3 +68,5 @@ describe('download orchestration', () => {
     expect(store.progress.done).toBe(1)
   })
 })
+
+vi.mock('../src/adapters/supabase', () => ({ getCloudClient: () => ({ auth: { getSession: async () => ({ data: { session: { access_token: 'test-user-token' } }, error: null }) } }) }))

@@ -1,3 +1,5 @@
+import type { WordFrequency } from './word-frequency.ts'
+
 export type ContentField = 'meaningZh' | 'definition' | 'phonetic' | 'exampleText' | 'exampleTranslation'
 
 export interface SourceCredit {
@@ -35,6 +37,7 @@ export interface WordEnrichment {
   sources: Partial<Record<ContentField, SourceCredit>>
   pronunciation?: DictionaryPronunciation
   wordForms?: DictionaryWordForm[]
+  frequency?: WordFrequency
 }
 
 export interface DictionaryWordForm {
@@ -54,6 +57,17 @@ export interface WordSense {
   exampleTranslation: string
   sources: Partial<Record<ContentField, SourceCredit>>
   pronunciation?: DictionaryPronunciation
+  learningPriority?: SenseLearningPriority
+}
+
+export const sensePriorityLevels = ['core', 'useful', 'specialized'] as const
+export type SensePriorityLevel = typeof sensePriorityLevels[number]
+export interface SenseLearningPriority {
+  level: SensePriorityLevel
+  definition: string
+  partOfSpeech: string
+  meaningZh?: string
+  source: SourceCredit
 }
 
 export interface LookupEntry {
@@ -71,6 +85,7 @@ export interface LookupEntry {
 export interface LookupResult {
   entries: LookupEntry[]
   warnings: string[]
+  frequency?: WordFrequency
   wordForms?: DictionaryWordForm[]
   headwords?: HeadwordSuggestion[]
 }

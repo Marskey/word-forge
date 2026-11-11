@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useLibrary } from './stores/library'
 import AppIcon from './components/AppIcon.vue'
 import PronunciationHelp from './components/PronunciationHelp.vue'
@@ -9,6 +9,25 @@ import { useAccount } from './stores/account'
 const store = useLibrary()
 const account = useAccount()
 const route = useRoute()
+const router = useRouter()
+const pendingRoute = ref<{ path: string; fullPath: string } | null>(null)
+const navigationError = ref('')
+const failedPath = ref('')
+const removeBeforeGuard = router.beforeEach(to => {
+  pendingRoute.value = { path: to.path, fullPath: to.fullPath }
+  navigationError.value = ''; failedPath.value = ''
+})
+const removeAfterGuard = router.afterEach(to => {
+  if (pendingRoute.value?.fullPath === to.fullPath) pendingRoute.value = null
+})
+const removeErrorHandler = router.onError((_error, to) => {
+  if (pendingRoute.value?.fullPath !== to.fullPath) return
+  pendingRoute.value = null
+  navigationError.value = '页面加载失败，请重试。'; failedPath.value = to.fullPath
+})
+watch(() => account.user, (user, previous) => {
+  if (previous && !user && route.path !== '/account') void router.replace('/account')
+})
 const online = ref(navigator.onLine)
 const nav = [{ to: '/', icon: 'home', title: '学习概览' }, { to: '/words', icon: 'book', title: '我的词库' }, { to: '/study', icon: 'study', title: '专注复习' }, { to: '/settings', icon: 'settings', title: '数据与设置' }]
 async function refresh() { await store.refresh().catch(() => undefined) }
@@ -24,6 +43,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', onVisible)
 })
 onBeforeUnmount(() => {
+  removeBeforeGuard(); removeAfterGuard(); removeErrorHandler()
   clearInterval(timer)
   window.removeEventListener('focus', refresh)
   window.removeEventListener('online', updateNetwork)
@@ -33,6 +53,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <div v-if="!account.user" class="auth-shell">
+    <div class="auth-brand">WordForge</div>
+    <main id="main"><RouterView v-if="account.ready && route.path === '/account'" /><p v-else role="status">正在验证登录…</p></main>
+  </div>
+  <template v-else>
+  <div v-if="pendingRoute" class="navigation-progress" role="status" aria-label="正在打开页面" />
   <a href="#main" class="skip-link">跳到主要内容</a>
   <div class="app-shell">
     <aside class="sidebar">
@@ -42,7 +68,8 @@ onBeforeUnmount(() => {
     </aside>
     <div class="main-shell">
       <header class="topbar"><div class="mobile-brand"><span class="brand-mark">wf</span><b>WordForge</b><PronunciationHelp /></div><RouterLink to="/settings#cloud-sync" class="save-status"><i :class="{ saving: store.saving || store.syncing }" />{{ store.saving ? '正在保存…' : store.cloud ? store.syncing ? '正在同步…' : store.syncError ? '同步未完成' : store.lastSyncedAt ? '云端已同步' : '等待同步' : '数据保存在此设备' }}</RouterLink></header>
-      <main id="main" class="main-content">
+      <main id="main" class="main-content" :aria-busy="Boolean(pendingRoute)">
+        <div v-if="navigationError" class="alert alert-error" role="alert"><span>{{ navigationError }}</span><a :href="failedPath" class="btn btn-soft">重新打开</a></div>
         <div v-if="!online" class="alert alert-info" role="status">{{ store.cloud ? '当前离线，可查看已同步的本机副本；保存修改和复习需要联网。' : '当前没有网络。已打开的本地学习功能可继续使用；系统发音可能需要网络。' }}</div>
         <div v-if="store.error" class="alert alert-error" role="alert"><span>{{ store.error }}</span><button class="btn btn-soft" @click="refresh">重新读取</button></div>
         <div v-if="!store.ready && !store.error" class="loading-state" role="status">正在打开你的学习空间…</div>
@@ -54,4 +81,14 @@ onBeforeUnmount(() => {
       <footer class="app-footer">WordForge</footer>
     </div>
   </div>
+  </template>
 </template>
+
+<style scoped>
+.auth-shell { max-width: 560px; margin: 0 auto; padding: 64px 24px; }
+.auth-brand { font-size: 24px; font-weight: 650; color: #2b493a; margin-bottom: 48px; }
+.navigation-progress { position: fixed; inset: 0 0 auto; height: 3px; z-index: 50; overflow: hidden; pointer-events: none; background: #e0e9d6; }
+.navigation-progress::after { content: ''; display: block; width: 35%; height: 100%; background: #547247; animation: navigation-progress 1.2s ease-in-out infinite; }
+@keyframes navigation-progress { from { transform: translateX(-100%); } to { transform: translateX(390%); } }
+@media (prefers-reduced-motion: reduce) { .navigation-progress::after { width: 100%; animation: none; } }
+</style>

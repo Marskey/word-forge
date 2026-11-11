@@ -1,14 +1,11 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
-import { handleLookup, type LookupEnvironment } from './server/lookup.ts'
-import { handlePronunciation } from './server/pronunciation.ts'
-import { handleAudioDownload, type AudioDownloadEnvironment } from './server/audio-download.ts'
+import { handleApi, type ApiEnvironment } from './server/api.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { handleLearningContent, type DeepSeekEnvironment } from './server/learning-content.ts'
 import { cloudConfig } from './src/domain/cloud-config.ts'
 
-function dictionaryApi(env: LookupEnvironment & AudioDownloadEnvironment & DeepSeekEnvironment): Plugin {
+function dictionaryApi(env: ApiEnvironment): Plugin {
   function install(server: { middlewares: { use: (handler: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void } }) {
     server.middlewares.use((req, res, next) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
@@ -25,8 +22,10 @@ function dictionaryApi(env: LookupEnvironment & AudioDownloadEnvironment & DeepS
           chunks.push(data)
         }
         const request = new Request(url, { method: req.method, signal: controller.signal,
-          ...(req.method === 'POST' ? { body: Buffer.concat(chunks), headers: { 'Content-Type': 'application/json' } } : {}) })
-        return url.pathname === '/api/learning-content' ? handleLearningContent(request, env) : url.pathname === '/api/audio-download' ? handleAudioDownload(request, env) : url.pathname === '/api/pronunciation' ? handlePronunciation(request, env) : handleLookup(request, fetch, env)
+          headers: { ...(req.method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+            ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}) },
+          ...(req.method === 'POST' ? { body: Buffer.concat(chunks) } : {}) })
+        return handleApi(request, env)
       })().then(async response => {
         if (res.destroyed) return
         res.statusCode = response.status
@@ -45,9 +44,13 @@ function dictionaryApi(env: LookupEnvironment & AudioDownloadEnvironment & DeepS
 
 export default defineConfig(({ mode }) => {
   const cloud = loadEnv(mode, process.cwd(), 'VITE_SUPABASE_')
+  const serverCloud = loadEnv(mode, process.cwd(), 'SUPABASE_')
   cloudConfig(cloud.VITE_SUPABASE_URL, cloud.VITE_SUPABASE_PUBLISHABLE_KEY)
   return {
-    plugins: [vue(), tailwindcss(), dictionaryApi({ ...loadEnv(mode, process.cwd(), 'MERRIAM_WEBSTER_'), ...loadEnv(mode, process.cwd(), 'DEEPSEEK_') })],
+    plugins: [vue(), tailwindcss(), dictionaryApi({ ...loadEnv(mode, process.cwd(), 'MERRIAM_WEBSTER_'), ...loadEnv(mode, process.cwd(), 'DEEPSEEK_'),
+      SUPABASE_URL: serverCloud.SUPABASE_URL?.trim() || cloud.VITE_SUPABASE_URL,
+      SUPABASE_PUBLISHABLE_KEY: serverCloud.SUPABASE_PUBLISHABLE_KEY?.trim() || cloud.VITE_SUPABASE_PUBLISHABLE_KEY,
+      AI_ALLOWED_EMAILS: loadEnv(mode, process.cwd(), 'AI_').AI_ALLOWED_EMAILS })],
     build: { target: 'es2022' },
   }
 })

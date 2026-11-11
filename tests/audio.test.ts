@@ -19,12 +19,16 @@ class Recording {
   play = vi.fn(async () => { if (Recording.fail) throw new Error('network unavailable') })
 }
 
+function directProvider(...args: [ConstructorParameters<typeof PronunciationAudioProvider>[0], ConstructorParameters<typeof PronunciationAudioProvider>[1]?]) {
+  return new PronunciationAudioProvider(args[0], args[1], { available: () => false, play: vi.fn() })
+}
+
 afterEach(() => { vi.unstubAllGlobals(); Recording.instances = []; Recording.fail = false; preferences.value.audioMode = 'prefer-recording' })
 
 function setup() {
   vi.stubGlobal('Audio', Recording)
   const speech = { available: vi.fn(() => true), stop: vi.fn(), play: vi.fn(async () => undefined) }
-  const provider = new PronunciationAudioProvider(speech)
+  const provider = directProvider(speech)
   const pronunciation = lookupFixture.entries[0]!.enrichment.pronunciation!
   return { provider, speech, pronunciation }
 }
@@ -39,7 +43,7 @@ describe('dictionary recording before TTS', () => {
   it('prepares saved bytes before the click, plays a Blob URL offline and retains its paired source', async () => {
     const { speech, pronunciation } = setup()
     const cache = { get: vi.fn(async () => ({ url: pronunciation.recordingUrl!, source: 'wiktionary' as const, credit: audioCredit, bytes: mp3.byteLength, data: mp3.slice().buffer, savedAt: new Date().toISOString() })) }
-    const provider = new PronunciationAudioProvider(speech, cache)
+    const provider = directProvider(speech, cache)
     const revoke = vi.spyOn(URL, 'revokeObjectURL')
     await provider.prepare(pronunciation)
     const pending = provider.play('meditate', 0.7, pronunciation)
@@ -55,7 +59,7 @@ describe('dictionary recording before TTS', () => {
   it('does not use an old cached variant for a different recording URL', async () => {
     const { speech, pronunciation } = setup()
     const cache = { get: vi.fn(async () => ({ url: pronunciation.recordingUrl!, source: 'wiktionary' as const, credit: audioCredit, bytes: mp3.byteLength, data: mp3.slice().buffer, savedAt: new Date().toISOString() })) }
-    const provider = new PronunciationAudioProvider(speech, cache)
+    const provider = directProvider(speech, cache)
     await provider.prepare(pronunciation)
     const next = { ...pronunciation, recordingUrl: 'https://upload.wikimedia.org/wikipedia/commons/other.mp3' }
     const pending = provider.play('meditate', 1, next)
@@ -69,7 +73,7 @@ describe('dictionary recording before TTS', () => {
     let release = () => {}
     const gate = new Promise<void>(resolve => { release = resolve })
     const cache = { get: vi.fn(async () => { await gate; return { url: pronunciation.recordingUrl!, source: 'wiktionary' as const, credit: audioCredit, bytes: mp3.byteLength, data: mp3.slice().buffer, savedAt: new Date().toISOString() } }) }
-    const provider = new PronunciationAudioProvider(speech, cache)
+    const provider = directProvider(speech, cache)
     const preparation = provider.prepare(pronunciation)
     provider.clearPrepared()
     release()

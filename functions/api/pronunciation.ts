@@ -1,5 +1,5 @@
-import { handlePronunciation, type PronunciationEnvironment } from '../../server/pronunciation.ts'
+import { handleApi, type ApiEnvironment } from '../../server/api.ts'
 
-export function onRequest(context: { request: Request; env: PronunciationEnvironment }): Promise<Response> {
-  return handlePronunciation(context.request, context.env)
+export function onRequest(context: { request: Request; env: ApiEnvironment }): Promise<Response> {
+  return handleApi(context.request, context.env)
 }

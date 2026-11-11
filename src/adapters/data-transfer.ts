@@ -2,7 +2,7 @@ import type { Snapshot, StudyCard, Word, WordDraft } from '../domain/models'
 import { cardTypes } from '../domain/models'
 import { pronunciationFor } from '../domain/content'
 import { recordingUrl } from '../domain/audio-cache'
-import { decodeAudio, isPortableAudio, maxBackupBytes, parseWordList, validateAudio, validateSnapshot, type ImportData } from '../domain/import-data'
+import { decodeAudio, maxBackupBytes, parseWordList, validateAudio, validateSnapshot, type ImportData } from '../domain/import-data'
 import { audioCacheRepository, type AudioCacheRepository } from './audio-cache'
 import { createBackup } from './backup'
 import { createSchedule, schedulerVersion, validateImportedSchedule } from './scheduler'
@@ -55,7 +55,7 @@ export async function createPortableBackup(snapshot: Snapshot, cache: AudioCache
   const urls = recordingUrls(backup)
   const audio = []
   for (const metadata of await cache.list()) {
-    if (!urls.has(metadata.url) || !isPortableAudio(metadata)) continue
+    if (!urls.has(metadata.url)) continue
     const recording = await cache.get(metadata.url)
     if (!recording) throw new Error('录音读取不完整，请重试导出。')
     validateAudio(recording)

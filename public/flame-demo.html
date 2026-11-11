@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>火焰预览 · WordForge</title>
+  <link rel="stylesheet" href="/flame-demo.css">
+</head>
+<body>
+  <main>
+    <header><a href="/">WordForge<span>.</span></a><span>火焰预览</span></header>
+    <article class="streak-card" aria-label="连续学习预览">
+      <div class="card-copy"><h1>连续学习</h1><p><output id="days" for="intensity">6</output><span>天</span></p></div>
+      <canvas id="fire" width="480" height="480" aria-hidden="true"></canvas>
+    </article>
+    <section class="controls" aria-label="火焰控制">
+      <div class="control-heading"><label for="intensity">连续天数</label><button id="pause" type="button" aria-pressed="false">暂停动画</button></div>
+      <input id="intensity" type="range" min="0" max="100" value="6" aria-valuetext="6 天" style="--progress: 6%">
+      <div class="range-labels" aria-hidden="true"><span>0</span><span>100 天</span></div>
+      <div class="presets" aria-label="预设天数">
+        <button type="button" data-days="0">0 天</button>
+        <button type="button" data-days="6" aria-pressed="true">6 天</button>
+        <button type="button" data-days="30">30 天</button>
+        <button type="button" data-days="100">100 天</button>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/flame-demo.js"></script>
+</body>
+</html>

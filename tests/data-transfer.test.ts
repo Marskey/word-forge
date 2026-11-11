@@ -3,6 +3,7 @@ import { LocalRepository } from '../src/adapters/database'
 import { AudioCacheRepository } from '../src/adapters/audio-cache'
 import { createBackup } from '../src/adapters/backup'
 import { createPortableBackup, importData, prepareImport } from '../src/adapters/data-transfer'
+import { mwAudioCredit } from './fixtures/backup'
 import { parseWordList, validateSnapshot } from '../src/domain/import-data'
 import { dueCards } from '../src/domain/learning'
 import type { Snapshot, WordDraft } from '../src/domain/models'
@@ -154,15 +155,23 @@ describe('portable audio', () => {
     expect(await importData(data, target, targetCache)).toMatchObject({ added: 0, skipped: 1, recordings: 0 })
     expect(fetcher).not.toHaveBeenCalled()
   })
-  it('excludes MW and unlicensed recordings while preserving the existing text export policy', async () => {
+  it('includes already downloaded MW recordings and preserves all saved text', async () => {
     const repo = library(), audio = cache()
     await repo.saveWord({ ...draft, phonetic: 'test', enrichment: { lemma: 'meditate', entryId: 'meditate', sources: { definition: { name: 'Merriam-Webster', url: 'https://dictionaryapi.com/', exportable: false } },
       pronunciation: { ...pronunciation, source: 'merriam-webster', recordingUrl: 'https://media.merriam-webster.com/audio/prons/en/us/mp3/m/medita01.mp3', transcription: 'test' } } })
-    await audio.put({ ...recording(), source: 'merriam-webster', url: 'https://media.merriam-webster.com/audio/prons/en/us/mp3/m/medita01.mp3' })
-    const backup = await createPortableBackup(await repo.snapshot(), audio)
-    expect(backup.audio).toEqual([])
-    expect(backup.words[0]?.definition).toBe('')
-    expect(backup.words[0]?.enrichment?.pronunciation).toBeUndefined()
+    await audio.put({ ...recording(), source: 'merriam-webster', credit: mwAudioCredit, url: 'https://media.merriam-webster.com/audio/prons/en/us/mp3/m/medita01.mp3' })
+    const snapshot = await repo.snapshot()
+    const backup = await createPortableBackup(snapshot, audio)
+    expect(backup.audio).toHaveLength(1)
+    expect(backup.words).toEqual(snapshot.words)
+  })
+  it('fails an incomplete audio export instead of silently dropping a linked recording', async () => {
+    const repo = library(), audio = cache()
+    await repo.saveWord(draft)
+    await audio.put({ ...recording(), credit: { ...audioCredit, licenseUrl: 'https://untrusted.example/license' } })
+    await expect(createPortableBackup(await repo.snapshot(), audio)).rejects.toThrow('许可')
+    vi.spyOn(audio, 'get').mockResolvedValueOnce(undefined)
+    await expect(createPortableBackup(await repo.snapshot(), audio)).rejects.toThrow('录音读取不完整')
   })
   it('rejects corrupt or unrelated audio before restoring any words', async () => {
     const repo = library(), audio = cache()

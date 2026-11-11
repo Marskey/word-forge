@@ -35,8 +35,8 @@ describe('dictionary English explanations and sense examples', () => {
       ['bs', { sense: { dt: [['text', '{bc}first meaning'], ['uns', [[['vis', [{ t: 'Unrelated example' }]]]]]], sdsense: { dt: [['text', 'divided meaning'], ['vis', [{ t: 'Divided example' }]]] } } }],
     ]]]] }] }]
     const result = parseMwContent(value, 'meditate', 'learners')
-    expect(result[0]).toMatchObject({ definition: 'divided meaning', exampleText: 'Divided example' })
-    expect(result[1]).toMatchObject({ definition: 'first meaning', exampleText: '' })
+    expect(result[0]).toMatchObject({ definition: 'first meaning', exampleText: '' })
+    expect(result[1]).toMatchObject({ definition: 'divided meaning', exampleText: 'Divided example' })
     expect(JSON.stringify(result)).not.toContain('Unrelated example')
   })
   it('cleans formatting/cross-reference tokens and uses shortdef only when sense text is unavailable', () => {
@@ -49,7 +49,7 @@ describe('dictionary English explanations and sense examples', () => {
       { glosses: ['Unrelated first meaning.'], examples: [{ type: 'quotation', text: 'Quoted book text', ref: 'A book' }] },
       { glosses: ['Matching second meaning.'], examples: [{ type: 'example', text: 'I meditate quietly.' }] },
     ] }
-    expect(parseKaikki(JSON.stringify(entry), 'meditate')[0]).toMatchObject({ definition: 'Matching second meaning.', exampleText: 'I meditate quietly.', enrichment: { sources: { exampleText: { licenseName: 'CC BY-SA 4.0' } } } })
+    expect(parseKaikki(JSON.stringify(entry), 'meditate')[1]).toMatchObject({ definition: 'Matching second meaning.', exampleText: 'I meditate quietly.', enrichment: { sources: { exampleText: { licenseName: 'CC BY-SA 4.0' } } } })
     expect(parseKaikki(JSON.stringify({ ...entry, senses: [entry.senses[0]] }), 'meditate')[0]?.exampleText).toBe('')
   })
 })
@@ -104,13 +104,13 @@ describe('learning content API source selection', () => {
     expect(result.entries[0]).toMatchObject({ exampleText: 'I meditate quietly.', exampleTranslation: '', enrichment: { sources: { exampleText: { name: 'Wiktionary（经 Kaikki）' } } } })
     expect(result.entries[0].enrichment.sources.exampleTranslation).toBeUndefined()
   })
-  it('omits proprietary excerpts and their translated/edited derivatives from backups without mutating local data', () => {
+  it('preserves saved excerpts and their translated/edited derivatives in personal backups without mutating local data', () => {
     const entry = parseMwContent(sample, 'meditate', 'collegiate')[0]!
     const word: Word = { ...entry, id: 'local-word', tags: [], contentSource: 'dictionary', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), archivedAt: null,
       meaningZh: '沉思', enrichment: { ...entry.enrichment, pronunciation: lookupFixture.entries[0]!.enrichment.pronunciation, sources: { ...entry.enrichment.sources, definition: { ...entry.enrichment.sources.definition!, modified: true }, meaningZh: { name: 'MyMemory 自动翻译', url: 'https://mymemory.translated.net/', exportable: false } } } }
     const before = JSON.stringify(word)
     const backup = createBackup({ words: [word], cards: [], events: [] })
-    expect(backup.words[0]).toMatchObject({ definition: '', exampleText: '', meaningZh: '' })
+    expect(backup.words[0]).toEqual(word)
     expect(backup.words[0]?.enrichment?.pronunciation?.source).toBe('wiktionary')
     expect(JSON.stringify(word)).toBe(before)
   })

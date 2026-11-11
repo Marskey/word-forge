@@ -2,6 +2,7 @@ import { cardTypes, type Snapshot, type Word, type WordDraft } from './models'
 import { normalizeLemma } from './learning'
 import { validateSenses } from './senses'
 import { validateWordForms } from './word-forms'
+import { validateWordFrequency } from './word-frequency'
 import { mwProducts, type DictionaryPronunciation, type SourceCredit } from './content'
 import { maxAudioBytes, maxAudioCacheBytes, recordingUrl, type CachedAudio } from './audio-cache'
 
@@ -60,8 +61,12 @@ export function validateImportedWord(raw: unknown): Word {
     sources(enrichment.sources)
     pronunciation(enrichment.pronunciation)
     if (enrichment.wordForms !== undefined) for (const form of validateWordForms(enrichment.wordForms)) credit(form.source)
+    if (enrichment.frequency !== undefined) validateWordFrequency(enrichment.frequency)
   }
-  if (word.senses !== undefined) for (const sense of validateSenses(word.senses)) { sources(sense.sources); pronunciation(sense.pronunciation) }
+  if (word.senses !== undefined) for (const sense of validateSenses(word.senses)) {
+    sources(sense.sources); pronunciation(sense.pronunciation)
+    if (sense.learningPriority) credit(sense.learningPriority.source)
+  }
   return JSON.parse(JSON.stringify(word)) as Word
 }
 
@@ -102,11 +107,13 @@ export function validateSnapshot(value: unknown): Snapshot {
 }
 
 export function isPortableAudio(value: { source: string; credit: SourceCredit }): boolean {
-  if (value.source !== 'wiktionary' || value.credit.exportable === false || !value.credit.author?.trim() || !value.credit.licenseName?.trim()) return false
+  if (!value.credit.author?.trim() || !value.credit.licenseName?.trim()) return false
   try {
     const source = new URL(value.credit.url)
     const license = new URL(value.credit.licenseUrl ?? '')
-    return source.hostname === 'commons.wikimedia.org' && source.pathname.startsWith('/wiki/File:') &&
+    if (value.source === 'merriam-webster') return source.protocol === 'https:' && source.hostname === 'dictionaryapi.com' &&
+      license.protocol === 'https:' && license.hostname === 'dictionaryapi.com' && license.pathname === '/info/terms-of-service'
+    return value.source === 'wiktionary' && source.hostname === 'commons.wikimedia.org' && source.pathname.startsWith('/wiki/File:') &&
       license.hostname === 'creativecommons.org' && /^\/(?:licenses\/(?:by|by-sa)\/(?:1\.0|2\.0|2\.5|3\.0|4\.0)|publicdomain\/(?:zero\/1\.0|mark\/1\.0))\/?$/.test(license.pathname)
   } catch { return false }
 }
@@ -116,7 +123,7 @@ export function validateAudio(value: CachedAudio): void {
   const bytes = new Uint8Array(value.data)
   if (!isPortableAudio(value) || !date(value.savedAt) || !recordingUrl({ source: value.source, dialect: 'en-US', recordingUrl: value.url } as DictionaryPronunciation) ||
     value.bytes !== bytes.length || !bytes.length || bytes.length > maxAudioBytes ||
-    !((bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) || (bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xe0) === 0xe0))) fail('备份录音格式、来源或开放许可无效。')
+    !((bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) || (bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xe0) === 0xe0))) fail('备份录音格式、来源或许可信息无效。')
 }
 
 export function decodeAudio(value: unknown): CachedAudio[] {

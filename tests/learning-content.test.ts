@@ -5,10 +5,16 @@ import { needsAiCompletion, sensesFor } from '../src/domain/senses'
 import { LocalRepository } from '../src/adapters/database'
 import { createBackup } from '../src/adapters/backup'
 import type { WordSense } from '../src/domain/content'
+vi.mock('../src/adapters/supabase', () => ({ getCloudClient: () => ({ auth: { getSession: async () => ({ data: { session: { access_token: 'test-user-token', user: { id: 'test-user' } } }, error: null }) } }) }))
+
+// Provider/output tests isolate the access boundary. ai-access.test exercises
+// the real handler + Supabase SDK and proves unauthorized requests never bill.
+vi.mock('../server/ai-access', async importOriginal => ({ ...await importOriginal<typeof import('../server/ai-access')>(),
+  requireAiUser: vi.fn(async () => ({ id: 'owner', email: 'owner@example.com' })) }))
 
 const generated: GeneratedSense[] = [
-  { id: 'devoted', partOfSpeech: 'adjective', definition: 'Working hard because you care about something.', meaningZh: '敬业的；专注的', exampleText: 'She is a dedicated game developer.', exampleTranslation: '她是一名敬业的游戏开发者。' },
-  { id: 'specific-purpose', partOfSpeech: 'adjective', definition: 'Used for one particular purpose.', meaningZh: '专用的', exampleText: 'A dedicated server runs one game.', exampleTranslation: '一台专用服务器运行一款游戏。' },
+  { id: 'devoted', partOfSpeech: 'adjective', definition: 'Working hard because you care about something.', meaningZh: '敬业的；专注的', exampleText: 'She is a dedicated game developer.', exampleTranslation: '她是一名敬业的游戏开发者。', priority: 'core' },
+  { id: 'specific-purpose', partOfSpeech: 'adjective', definition: 'Used for one particular purpose.', meaningZh: '专用的', exampleText: 'A dedicated server runs one game.', exampleTranslation: '一台专用服务器运行一款游戏。', priority: 'core' },
 ]
 const seeds = (): WordSense[] => generated.map(sense => ({ ...sense, exampleText: '', exampleTranslation: '', sources: {} }))
 const request = (senses: unknown[] = seeds(), lemma = 'dedicated') => new Request('https://wordforge.test/api/learning-content', { method: 'POST', body: JSON.stringify({ lemma, senses }) })
@@ -52,6 +58,17 @@ describe('DeepSeek server boundary', () => {
     expect(response.status).toBe(413)
     expect(fake).not.toHaveBeenCalled()
   })
+  it('accepts more than twelve supplied senses and more than six unseeded results', async () => {
+    const output = Array.from({ length: 20 }, (_, index) => ({ ...generated[0]!, id: `unlimited-${index}` }))
+    const fake = vi.fn<typeof fetch>(async () => completion(output))
+    const env = { DEEPSEEK_API_KEY: 'key', DEEPSEEK_MODEL: 'unlimited-server' }
+    for (const input of [output, []]) {
+      const response = await handleLearningContent(request(input, 'flat'), env, fake)
+      expect(response.status).toBe(200)
+      expect((await response.json()).senses).toEqual(output)
+    }
+    expect(fake).toHaveBeenCalledTimes(2)
+  })
   it('does not cache failures, truncated generations or wrong-sense outputs and allows retry', async () => {
     const input = seeds().map(sense => ({ ...sense, definition: sense.definition + ' Retry test.' }))
     const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(completion(generated, 'length')).mockResolvedValueOnce(completion(generated, 'length')).mockResolvedValueOnce(completion([{ ...generated[0]!, id: 'wrong' }])).mockResolvedValueOnce(completion())
@@ -73,6 +90,36 @@ describe('DeepSeek server boundary', () => {
 })
 
 describe('generated learning material and compatibility', () => {
+  it('completes every sense in batches without truncating the aggregate result', async () => {
+    const input: WordSense[] = Array.from({ length: 25 }, (_, index) => ({ ...seeds()[0]!, id: `batch-${index}` }))
+    const fake = vi.fn<typeof fetch>(async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as { senses: GeneratedSense[] }
+      expect(new TextEncoder().encode(String(init?.body)).byteLength).toBeLessThanOrEqual(32000)
+      return Response.json({ senses: body.senses.map(sense => ({ ...generated[0]!, id: sense.id })), model: 'batched', promptVersion: 'v1' })
+    })
+    vi.stubGlobal('fetch', fake)
+    const config = { configured: true, model: 'batched', promptVersion: 'v1' }
+    const result = await generateLearningContent('flat', input, config)
+    expect(result.senses.map(sense => sense.id)).toEqual(input.map(sense => sense.id))
+    expect(fake.mock.calls.length).toBeGreaterThan(1)
+    await generateLearningContent('flat', input, config)
+    expect(fake.mock.calls).toHaveLength(5)
+  })
+  it('splits large sense text by request bytes and stops subsequent batches on cancellation', async () => {
+    const input: WordSense[] = Array.from({ length: 15 }, (_, index) => ({ ...seeds()[0]!, id: `large-${index}`,
+      definition: '大'.repeat(1000), meaningZh: '中'.repeat(500), exampleText: '文'.repeat(2000), exampleTranslation: '译'.repeat(2000) }))
+    const controller = new AbortController()
+    const fake = vi.fn<typeof fetch>(async (_url, init) => {
+      expect(new TextEncoder().encode(String(init?.body)).byteLength).toBeLessThanOrEqual(32000)
+      const body = JSON.parse(String(init?.body)) as { senses: GeneratedSense[] }
+      expect(body.senses).toHaveLength(1)
+      controller.abort()
+      return Response.json({ senses: body.senses, model: 'large-batched', promptVersion: 'v1' })
+    })
+    vi.stubGlobal('fetch', fake)
+    await expect(generateLearningContent('flat', input, { configured: true, model: 'large-batched', promptVersion: 'v1' }, controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+    expect(fake).toHaveBeenCalledTimes(1)
+  })
   it('persists the AI result across requests but invalidates it when the model or seed changes', async () => {
     const input = seeds().map(sense => ({ ...sense, id: sense.id + crypto.randomUUID() }))
     const result = { senses: input.map((sense, index) => ({ ...generated[index]!, id: sense.id })), model: 'model-a', promptVersion: 'v1' }
@@ -131,7 +178,7 @@ describe('generated learning material and compatibility', () => {
     expect(JSON.parse(String(fake.mock.calls[0]![1]!.body)).senses[0]).toMatchObject({ meaningZh: '自己的释义', exampleTranslation: '词典的译文' })
     expect(input.some(needsAiCompletion)).toBe(false)
     const result = { senses: generated, model: 'test', promptVersion: 'v1' }
-    expect(mergeGenerated(input, result, structuredClone(input))).toEqual(input)
+    expect(mergeGenerated(input, result, structuredClone(input))).toMatchObject(input)
     const requested: WordSense[] = generated.map(sense => ({ ...sense, sources: { meaningZh: { ...legacy }, exampleTranslation: { ...legacy } } }))
     const current = structuredClone(requested)
     // Even typing then undoing to the same text establishes a personal edit.
@@ -195,7 +242,7 @@ describe('generated learning material and compatibility', () => {
       expect(backup.words[0]!.senses).toHaveLength(2)
     } finally { await repo.close() }
   })
-  it('strips restricted material from every exported sense, including AI derived from MW, while preserving open material', async () => {
+  it('preserves every exported sense, including AI derived from MW and source metadata', async () => {
     const repo = new LocalRepository(`sense-export-${crypto.randomUUID()}`)
     try {
       const input = seeds()
@@ -203,8 +250,7 @@ describe('generated learning material and compatibility', () => {
       const senses = mergeGenerated(input, { senses: generated, model: 'deepseek-chat', promptVersion: 'v1' })
       const word = await repo.saveWord({ lemma: 'dedicated', meaningZh: '敬业的', definition: 'Working hard.', exampleText: '', exampleTranslation: '', phonetic: '', tags: [], senses })
       const exported = createBackup({ words: [word], cards: [], events: [] }).words[0]!
-      expect(exported.senses![0]!.definition).toBe('')
-      expect(exported.senses![0]!.exampleText).toBe('')
+      expect(exported.senses).toEqual(word.senses)
       expect(exported.senses![1]!.exampleText).toBe('A dedicated server runs one game.')
       expect(word.senses![0]!.exampleText).toBe('She is a dedicated game developer.')
     } finally { await repo.close() }

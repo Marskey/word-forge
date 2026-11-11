@@ -7,6 +7,7 @@ import { pronunciationFor } from '../domain/content'
 import ContentCredit from './ContentCredit.vue'
 import SentenceAudioButton from './SentenceAudioButton.vue'
 import AudioButton from './AudioButton.vue'
+import SenseGroups from './SenseGroups.vue'
 
 const props = defineProps<{ word: Word }>()
 const senses = computed(() => sensesFor(props.word))
@@ -21,8 +22,8 @@ function distinctPronunciation(sense: ReturnType<typeof sensesFor>[number]): boo
 </script>
 
 <template>
-  <div class="sense-list">
-    <section v-for="(sense, index) in senses" :key="sense.id" class="sense-content" :aria-label="`词义 ${index + 1}`">
+  <SenseGroups :senses="senses" class="sense-list" v-slot="{ sense, index }">
+    <section :key="sense.id" class="sense-content" :aria-label="`词义 ${index + 1}`">
       <div class="sense-heading"><span class="tiny-badge">词义 {{ index + 1 }}</span><span v-if="sense.partOfSpeech" class="part-of-speech" lang="en">{{ sense.partOfSpeech }}</span><span v-if="Object.values(sense.sources).some(credit => credit?.name === 'DeepSeek AI 生成')" class="tiny-badge">含 AI 生成内容</span></div>
       <div v-if="sense.meaningZh" class="detail-meaning"><span class="field-caption">中文释义</span><h3>{{ sense.meaningZh }}</h3><ContentCredit :credit="sense.sources.meaningZh" /></div>
       <div v-if="sense.definition" class="detail-block"><button class="text-link" :aria-expanded="definitionShown(sense.id)" @click="toggleDefinition(sense.id)">{{ definitionShown(sense.id) ? '收起简单英文释义' : '展开简单英文释义' }}</button><template v-if="definitionShown(sense.id)"><p lang="en">{{ sense.definition }}</p><ContentCredit :credit="sense.sources.definition" /></template></div>
@@ -30,5 +31,5 @@ function distinctPronunciation(sense: ReturnType<typeof sensesFor>[number]): boo
       <div v-if="sense.pronunciation && distinctPronunciation(sense)" class="sense-pronunciation"><span>{{ sense.pronunciation.transcription }}</span><AudioButton :text="word.lemma" :pronunciation="sense.pronunciation" label="播放此词义发音" /></div>
       <p v-if="!sense.definition || !sense.exampleText || !sense.meaningZh || !sense.exampleTranslation" class="settings-hint">此词义内容待补全，可在编辑单词中查询或使用 DeepSeek 补全。</p>
     </section>
-  </div>
+  </SenseGroups>
 </template>

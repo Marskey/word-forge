@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { CloudRepository, fromCloudSnapshot, toCloudCard, toCloudEvent, toCloudWord } from '../src/adapters/cloud-repository'
+import { CloudRepository, cloudMessage, fromCloudSnapshot, toCloudCard, toCloudEvent, toCloudWord } from '../src/adapters/cloud-repository'
 import { prepareImport } from '../src/adapters/data-transfer'
 import { LocalRepository } from '../src/adapters/database'
 import { cloudConfig } from '../src/domain/cloud-config'
@@ -12,7 +12,7 @@ const userId = '00000000-0000-4000-8000-000000000001'
 function raw(snapshot: Snapshot) { return { words: snapshot.words.map(toCloudWord), cards: snapshot.cards.map(toCloudCard), events: snapshot.events.map(toCloudEvent) } }
 function client(snapshot: Snapshot) {
   const state = { userId }
-  const rpc = vi.fn(async (name: string, args?: unknown): Promise<{ data: unknown; error: null | { code: string } }> => { void args; return { data: name === 'wordforge_snapshot' ? raw(snapshot) : null, error: null } })
+  const rpc = vi.fn(async (name: string, args?: unknown): Promise<{ data: unknown; error: null | { code: string; message?: string } }> => { void args; return { data: name === 'wordforge_snapshot' ? raw(snapshot) : null, error: null } })
   const auth = { getSession: vi.fn(async () => ({ data: { session: { access_token: `token-for-${state.userId}`, user: { id: state.userId } } }, error: null })) }
   const headers = vi.fn()
   const request = (name: string, args?: unknown) => ({ setHeader: (name_: string, value: string) => { headers(name_, value); return rpc(name, args) } })
@@ -140,6 +140,33 @@ describe('cloud repository', () => {
     const c = client(await fixture())
     c.rpc.mockResolvedValue({ data: null, error: { code } })
     await expect(c.repo.snapshot()).rejects.toThrow(message)
+  })
+  it.each([false, true])('explains rejected word senses and retains the database error when editing=%s', async editing => {
+    const source = await fixture(), c = client(source), word = source.words[0]!
+    const error = { code: '23514', message: 'new row for relation "words" violates check constraint "words_senses_shape"' }
+    c.rpc.mockResolvedValue({ data: null, error })
+    await expect(c.repo.saveWord(word, editing ? word.id : undefined, editing ? word.updatedAt : undefined)).rejects.toMatchObject({
+      message: expect.stringContaining('词义数据未通过云端校验'), cause: error,
+    })
+    expect(cloudMessage(error)).toContain('数据库')
+    expect(cloudMessage(error)).not.toContain('网络')
+  })
+})
+
+describe('cloud error feedback', () => {
+  it.each(['23514', 'XX000'])('does not describe a database failure as a network failure: %s', code => {
+    const message = cloudMessage({ code, message: 'private backend details' })
+    expect(message).toContain(code)
+    expect(message).not.toMatch(/网络|private backend details/)
+  })
+  it.each(['TypeError: Failed to fetch', 'TypeError: NetworkError when attempting to fetch resource.', 'TypeError: Load failed'])('identifies transport failures: %s', message => {
+    expect(cloudMessage({ code: '', message })).toContain('无法连接云端服务')
+  })
+  it('distinguishes a timeout from a database rejection', () => {
+    expect(cloudMessage({ code: '', message: 'TimeoutError: signal timed out' })).toContain('超时')
+  })
+  it('uses a neutral fallback when the failure is unknown', () => {
+    expect(cloudMessage({ message: 'private backend details' })).not.toMatch(/网络|private backend details/)
   })
 })
 

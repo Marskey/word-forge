@@ -1,5 +1,5 @@
-import { handleLearningContent, type DeepSeekEnvironment } from '../../server/learning-content.ts'
+import { handleApi, type ApiEnvironment } from '../../server/api.ts'
 
-export function onRequest(context: { request: Request; env: DeepSeekEnvironment }): Promise<Response> {
-  return handleLearningContent(context.request, context.env)
+export function onRequest(context: { request: Request; env: ApiEnvironment }): Promise<Response> {
+  return handleApi(context.request, context.env)
 }

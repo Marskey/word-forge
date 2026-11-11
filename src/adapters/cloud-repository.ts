@@ -54,13 +54,20 @@ export function fromCloudSnapshot(value: unknown): Snapshot {
   return result
 }
 export function cloudMessage(error: { code?: string; message?: string }): string {
-  if (/invalid_review_time/.test(error.message ?? '')) return '复习时间与云端不一致，请校准设备时间后重新开始。'
-  if (/card_not_available|word_not_available|word_archived/.test(error.message ?? '')) return '此单词已归档或删除，请刷新词库后重试。'
-  if (error.code === '40001' || /version_conflict|word_changed/.test(error.message ?? '')) return '此记录已在另一设备修改，请刷新后重试。本次没有覆盖云端进度。'
+  const message = error.message ?? ''
+  if (/invalid_review_time/.test(message)) return '复习时间与云端不一致，请校准设备时间后重新开始。'
+  if (/card_not_available|word_not_available|word_archived/.test(message)) return '此单词已归档或删除，请刷新词库后重试。'
+  if (error.code === '40001' || /version_conflict|word_changed/.test(message)) return '此记录已在另一设备修改，请刷新后重试。本次没有覆盖云端进度。'
   if (error.code === '23505') return '单词或复习记录已存在，请刷新词库后查看。'
   if (error.code === '42501' || error.code === 'PGRST301') return '登录已失效，请重新登录后同步。'
   if (error.code === 'PGRST202' || error.code === '42883') return '云端数据库尚未升级，请先执行项目的数据库迁移。'
-  return '云端保存或读取失败，请检查网络后重试。'
+  if (error.code === '23514' && /\bwords_senses_shape\b/.test(message)) return '词义数据未通过云端校验。若词义超过 12 个，请先升级云端数据库后重试。'
+  if (error.code === '23514') return '单词内容未通过云端数据校验，请检查内容并确认数据库版本（错误代码：23514）。'
+  if (!error.code || error.code === 'network') {
+    if (/timeout|timed out/i.test(message)) return '云端请求超时，请稍后重试。'
+    if (error.code === 'network' || /^(?:TypeError:\s*)?(?:Failed to fetch|fetch failed|NetworkError\b|Load failed\b)/i.test(message)) return '无法连接云端服务，请检查网络或稍后重试。'
+  }
+  return error.code ? `云端保存或读取失败，请稍后重试（错误代码：${error.code}）。` : '云端保存或读取失败，请稍后重试。'
 }
 
 export class CloudRepository implements LibraryRepository {
@@ -76,7 +83,7 @@ export class CloudRepository implements LibraryRepository {
     // between this check and fetch. Never borrow the next account's token.
     const { data, error } = await this.client.rpc(name, args).setHeader('Authorization', `Bearer ${session.access_token}`)
     await this.assertAccount()
-    if (error) throw new Error(cloudMessage(error))
+    if (error) throw new Error(cloudMessage(error), { cause: error })
     return data
   }
   async snapshot(): Promise<Snapshot> { return fromCloudSnapshot(await this.rpc('wordforge_snapshot')) }

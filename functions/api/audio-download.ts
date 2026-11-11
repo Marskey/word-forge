@@ -1,5 +1,5 @@
-import { handleAudioDownload, type AudioDownloadEnvironment } from '../../server/audio-download.ts'
+import { handleApi, type ApiEnvironment } from '../../server/api.ts'
 
-export function onRequest(context: { request: Request; env: AudioDownloadEnvironment }): Promise<Response> {
-  return handleAudioDownload(context.request, context.env)
+export function onRequest(context: { request: Request; env: ApiEnvironment }): Promise<Response> {
+  return handleApi(context.request, context.env)
 }

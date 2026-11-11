@@ -65,7 +65,7 @@ describe('Merriam-Webster pronunciation adapter', () => {
     const exported = createBackup({ words: [saved], cards: [], events: [] }).words[0]!
     expect(exported.phonetic).toBe(word.phonetic)
     expect(exported.enrichment?.sources.phonetic?.name).toBe('DeepSeek AI 生成')
-    expect(exported.enrichment?.pronunciation).toBeUndefined()
+    expect(exported.enrichment?.pronunciation).toEqual(word.enrichment.pronunciation)
     word.enrichment.pronunciation.transcription = 'different official notation'
     expect(pronunciationFor(word)).toBeUndefined()
     word.enrichment.pronunciation.transcription = ''
@@ -82,13 +82,13 @@ describe('Merriam-Webster pronunciation adapter', () => {
     expect(parseMerriamWebster(sample, 'other')).toEqual([])
     expect(parseMerriamWebster([{ meta: { id: 'meditate' }, ins: [{ prs: [{ mw: 'other-form' }] }] }], 'meditate')).toEqual([])
   })
-  it('omits MW transcription and recording from export while preserving the local word and learning state', () => {
+  it('preserves MW transcription, recording links and the local word in backups', () => {
     const choice = parseMerriamWebster(sample, 'meditate')[0]!
     const entry = lookupFixture.entries[0]!
     const word: Word = { ...entry, id: 'local-word', tags: [], contentSource: 'dictionary', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), archivedAt: null, phonetic: choice.pronunciation.transcription, enrichment: { ...entry.enrichment, pronunciation: choice.pronunciation, sources: { ...entry.enrichment.sources, phonetic: choice.credit } } }
     const backup = createBackup({ words: [word], cards: [], events: [] })
-    expect(backup.words[0]?.phonetic).toBe('')
-    expect(backup.words[0]?.enrichment?.pronunciation).toBeUndefined()
+    expect(backup.words[0]?.phonetic).toBe(word.phonetic)
+    expect(backup.words[0]?.enrichment?.pronunciation).toEqual(choice.pronunciation)
     expect(backup.words[0]?.meaningZh).toBe(entry.meaningZh)
     expect(word.phonetic).toBe('ˈme-də-ˌtāt')
     expect(word.enrichment?.pronunciation?.recordingUrl).toContain('medita01')

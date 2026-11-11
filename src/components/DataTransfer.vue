@@ -89,7 +89,7 @@ async function exportData() {
       </div>
       <div>
         <h3>备份到文件</h3>
-        <label class="transfer-check"><input v-model="includeAudio" type="checkbox" :disabled="busy" />包含已下载的开放许可录音</label>
+        <label class="transfer-check"><input v-model="includeAudio" type="checkbox" :disabled="busy" />包含已下载的录音</label>
         <button class="btn btn-outline" :disabled="busy" @click="exportData"><AppIcon name="download" :size="17" />{{ exporting ? '正在生成…' : '导出 JSON 备份' }}</button>
       </div>
     </div>
@@ -104,7 +104,6 @@ async function exportData() {
       <p class="settings-hint">已有单词、归档状态和学习记录保持不变。</p>
       <div class="flex flex-wrap gap-3"><button class="btn btn-primary" :disabled="busy" @click="restore">{{ importing ? '正在导入…' : '确认导入' }}</button><button class="btn btn-outline" :disabled="busy" @click="pending = undefined">取消</button></div>
     </section>
-    <p class="settings-hint">词典受限内容及 MW 录音不包含在备份中，可在导入后重新查词。</p>
   </section>
 </template>
 

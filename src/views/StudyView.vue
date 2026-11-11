@@ -23,6 +23,7 @@ const selected = ref<CardType | 'all'>(initialMode)
 const queue = ref<{ card: StudyCard; word: Word }[]>([])
 const index = ref(0)
 const started = ref(false)
+const starting = ref(route.query.start === 'all')
 const complete = ref(0)
 const skipped = ref(0)
 const saving = ref(false)
@@ -49,6 +50,7 @@ let eventId = ''
 let pendingSubmission: ReviewInput | null = null
 let audioGeneration = 0
 let alive = true
+let startInFlight = false
 const current = computed(() => queue.value[index.value])
 const mixedPlan = computed(() => buildStudyQueue(store.data, store.now))
 const available = computed(() => selected.value === 'all' ? mixedPlan.value.cards : dueCards(store.data, store.now, selected.value))
@@ -92,9 +94,13 @@ async function prepare() {
 }
 
 async function start() {
+  if (startInFlight) return
+  startInFlight = true
+  starting.value = true
   error.value = ''
   try {
     await store.refresh()
+    if (!alive) return
     queue.value = available.value.flatMap(card => {
       const word = store.data.words.find(w => w.id === card.wordId)
       return word ? [{ card: structuredClone({ ...card, fsrsState: { ...card.fsrsState } }), word: { ...word, tags: [...word.tags] } }] : []
@@ -104,8 +110,10 @@ async function start() {
     skipped.value = 0
     if (!queue.value.length) { started.value = false; return }
     started.value = true
+    starting.value = false
     await prepare()
-  } catch (e) { error.value = e instanceof Error ? e.message : '无法开始复习，请重试。' }
+  } catch (e) { if (alive) error.value = e instanceof Error ? e.message : '无法开始复习，请重试。' }
+  finally { starting.value = false; startInFlight = false }
 }
 
 function reveal() {
@@ -117,8 +125,11 @@ function reveal() {
     originalAnswer.value = answer.value
     correct.value = isSpellingCorrect(answer.value, current.value.word.lemma)
   }
+  // Dismiss the mobile keyboard before removing its focused input. Keep the
+  // reading position when moving keyboard focus to the rating controls.
+  input.value?.blur()
   revealed.value = true
-  void nextTick(() => { firstAction.value?.focus() })
+  void nextTick(() => { firstAction.value?.focus({ preventScroll: true }) })
 }
 
 async function play() {
@@ -184,7 +195,8 @@ watch(() => cache.revision, () => { if (current.value) void audio.prepare(pronun
 <template>
   <div class="page-heading"><h1>专注复习</h1></div>
   <div v-if="error" class="alert alert-error" role="alert">{{ error }}<button v-if="started" class="btn btn-soft" @click="started = false">返回选择，重新加载</button></div>
-  <section v-if="!started" class="panel study-setup">
+  <section v-if="starting" class="panel loading-state" role="status" aria-label="正在准备复习">正在准备复习…</section>
+  <section v-else-if="!started" class="panel study-setup">
     <span class="setup-symbol"><AppIcon name="target" :size="34" /></span><h2>选择训练</h2>
     <div class="study-options"><button v-for="mode in (['all', ...cardTypes] as const)" :key="mode" :class="{ selected: selected === mode }" :aria-pressed="selected === mode" @click="selected = mode"><AppIcon :name="mode === 'all' ? 'study' : mode === 'recognition' ? 'book' : mode === 'spelling' ? 'keyboard' : 'headphones'" /><strong>{{ mode === 'all' ? '综合复习' : modeLabels[mode] }}</strong><small>{{ mode === 'all' ? mixedPlan.cards.length : dueCards(store.data, store.now, mode).length }} 张待学习</small></button></div>
     <p v-if="waitingForSiblings && mixedPlan.nextUnlockAt" class="study-note" role="status">下次复习时间：{{ formatDate(mixedPlan.nextUnlockAt) }}。</p>

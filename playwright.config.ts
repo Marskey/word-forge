@@ -12,5 +12,5 @@ export default defineConfig({
   ],
   // AI cases mock the API; local private credentials must not enable live AI
   // requests in ordinary dictionary and manual-save scenarios.
-  webServer: { command: 'npm run dev -- --host 127.0.0.1 --port 4173 --strictPort', url: 'http://127.0.0.1:4173', env: { DEEPSEEK_API_KEY: '' }, reuseExistingServer: false },
+  webServer: { command: 'npm run dev -- --host 127.0.0.1 --port 4173 --strictPort', url: 'http://127.0.0.1:4173', env: { DEEPSEEK_API_KEY: '', VITE_SUPABASE_URL: 'http://127.0.0.1:54321', VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_wordforge_browser_test' }, reuseExistingServer: false },
 })

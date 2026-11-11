@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import type { Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { lookupFixture } from '../tests/fixtures/dictionary'
 import type { DictionaryWordForm, LookupResult, SourceCredit } from '../src/domain/content'
@@ -102,7 +103,7 @@ test('MW forms persist, related words look up their own Learners content and kee
   expect(backup.words).toHaveLength(2)
   expect(backup.cards).toHaveLength(6)
   expect(backup.events).toHaveLength(1)
-  expect(backup.words.every((word: { enrichment: { wordForms: unknown[] } }) => word.enrichment.wordForms.length === 0)).toBe(true)
+  expect(backup.words).toEqual((await snapshot(page)).words)
 })
 
 test('refreshing an old Collegiate word replaces old dictionary senses with Learners and preserves personal senses', async ({ page }) => {

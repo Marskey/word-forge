@@ -9,7 +9,7 @@ export function cloudFixture() {
   const users = new Map<string, { id: string; email: string }>()
   const data = new Map<string, State>()
   let revision = 0
-  const controls = { loseReviewResponse: false, failSnapshots: false, signupNeedsConfirmation: true, resetRequests: 0, passwordUpdates: 0, recoveryEmail: '', codeExchanges: 0 }
+  const controls = { loseReviewResponse: false, failSnapshots: false, signupRequests: 0, resetRequests: 0, passwordUpdates: 0, recoveryEmail: '', codeExchanges: 0 }
   function user(email: string) {
     if (!users.has(email)) { const u = { id: randomUUID(), email }; users.set(email, u); data.set(u.id, empty()) }
     return users.get(email)!
@@ -18,7 +18,7 @@ export function cloudFixture() {
     const u = user(email), now = Math.floor(Date.now() / 1000)
     const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
     return { access_token: `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: u.id, email: u.email, aud: 'authenticated', role: 'authenticated', iat: now, exp: now + 3600 })}.test-signature`,
-      token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, refresh_token: randomUUID(), user: { ...u, aud: 'authenticated', role: 'authenticated', created_at: new Date().toISOString(), app_metadata: {}, user_metadata: {} } }
+      token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, refresh_token: randomUUID(), user: { ...u, aud: 'authenticated', role: 'authenticated', email_confirmed_at: new Date().toISOString(), created_at: new Date().toISOString(), app_metadata: {}, user_metadata: {} } }
   }
   const headers = { 'access-control-allow-origin': 'http://127.0.0.1:4173', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS', 'access-control-expose-headers': 'x-supabase-api-version', 'x-supabase-api-version': '2024-01-01' }
   const reply = (route: Route, json: unknown, status = 200) => route.fulfill({ status, headers, json })
@@ -40,7 +40,7 @@ export function cloudFixture() {
         if (payload.email === 'unconfirmed@example.com') return reply(route, { code: 'email_not_confirmed', msg: 'Email not confirmed' }, 400)
         return reply(route, session(String(payload.email)))
       }
-      if (url.pathname === '/auth/v1/signup') return reply(route, controls.signupNeedsConfirmation ? { ...session(String(payload.email)).user, identities: [{}] } : session(String(payload.email)))
+      if (url.pathname === '/auth/v1/signup') { controls.signupRequests++; return reply(route, { code: 'signup_disabled', msg: 'Signups not allowed for this instance' }, 422) }
       if (url.pathname === '/auth/v1/recover') { controls.resetRequests++; controls.recoveryEmail = String(payload.email); return reply(route, {}) }
       if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers })
       let id = ''

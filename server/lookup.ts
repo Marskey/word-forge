@@ -4,6 +4,7 @@ import { kaikkiUrl, parseKaikki } from './providers/kaikki.ts'
 import { selectExample, tatoebaUrl } from './providers/tatoeba.ts'
 import { parseMwContent, parseMwHeadwords, parseMwWordForms } from './providers/mw-content.ts'
 import type { PronunciationEnvironment } from './pronunciation.ts'
+import { lookupFrequency } from './word-frequency.ts'
 
 export interface LookupEnvironment extends PronunciationEnvironment { MERRIAM_WEBSTER_LEARNERS_API_KEY?: string }
 
@@ -30,6 +31,7 @@ export async function handleLookup(request: Request, fetcher: Fetcher = fetch, e
   if (request.method !== 'GET') return json({ error: '仅支持 GET 查词请求。' }, 405)
   const lemma = (new URL(request.url).searchParams.get('word') ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
   if (!lemma || lemma.length > 100 || !/^[a-z][a-z '\-’.]*$/.test(lemma)) return json({ error: '请输入英文单词或短语（最多 100 个字符）。' }, 400)
+  const frequency = lookupFrequency(lemma)
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(14000)])
   const shortSignal = AbortSignal.any([signal, AbortSignal.timeout(7000)])
   const [dictionary, sentences, mw] = await Promise.allSettled([
@@ -52,8 +54,11 @@ export async function handleLookup(request: Request, fetcher: Fetcher = fetch, e
     }
     if (learnerConfigured && mw.status === 'fulfilled' && !mwEntries.length) warnings.push('Learners 未找到此拼写的独立释义，已尝试免费词典；词形关系会保留，缺少内容可用 DeepSeek 补全。')
     if (!entries.length && !wordForms.length && !headwords.length && (dictionary.status === 'rejected' || mw.status === 'rejected')) return json({ error: '词典暂时无法连接或查询超时，请重试；也可以手动填写。音标与发音可单独切换来源。' }, 502)
-    if (!entries.length) return json({ entries, wordForms, headwords, warnings: [...warnings, headwords.length ? 'MW 返回了其他词头，可选择下方候选词重新查询释义及配套读音。' : '没有找到可用的英语释义，请检查拼写，或手动添加。'] } satisfies LookupResult)
-    for (const entry of entries) if (wordForms.length) entry.enrichment.wordForms = wordForms
+    if (!entries.length) return json({ entries, frequency, wordForms, headwords, warnings: [...warnings, headwords.length ? 'MW 返回了其他词头，可选择下方候选词重新查询释义及配套读音。' : '没有找到可用的英语释义，请检查拼写，或手动添加。'] } satisfies LookupResult)
+    for (const entry of entries) {
+      entry.enrichment.frequency = frequency
+      if (wordForms.length) entry.enrichment.wordForms = wordForms
+    }
     // Content choice does not change the pronunciation preference. Retain the
     // open provider's paired transcription/recording; MW selection is independent.
     if (mwEntries.length) for (const entry of entries) {
@@ -83,7 +88,7 @@ export async function handleLookup(request: Request, fetcher: Fetcher = fetch, e
     // Keep dictionary/corpus translations only. The editor sends missing
     // Chinese fields to DeepSeek together with the word and each sense.
     if (!entries[0]?.phonetic) warnings.push('此词条暂无可确认的音标，保存时可以留空。')
-    return json({ entries, warnings, wordForms, headwords } satisfies LookupResult)
+    return json({ entries, frequency, warnings, wordForms, headwords } satisfies LookupResult)
   } catch {
     return json({ error: '词典返回的数据暂时无法解析，请重试或手动填写。' }, 502)
   }

@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import type { Page } from '@playwright/test'
 import { handlePronunciation } from '../server/pronunciation'
 import { lookupFixture } from '../tests/fixtures/dictionary'
 
@@ -17,7 +18,7 @@ async function setup(page: Page, scenario: Scenario, gate?: Promise<void>) {
     Object.defineProperty(window, 'Audio', { value: class {
       src = ''; onended: (() => void) | null = null; onerror = null
       pause() {} load() {} removeAttribute() {}
-      async play() { recordings.push(this.src); setTimeout(() => this.onended?.(), 10) }
+      async play() { if (this.src.startsWith('data:')) return; recordings.push(this.src); setTimeout(() => this.onended?.(), 10) }
     } })
     Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class {
       text: string; lang = ''; rate = 1; onend: (() => void) | null = null
@@ -32,6 +33,10 @@ async function setup(page: Page, scenario: Scenario, gate?: Promise<void>) {
   await page.route('**/api/learning-content?capabilities=1', route => route.fulfill({ json: { configured: true, model: 'test-phonetic', promptVersion: 'mw-test-v1' } }))
   await page.route('**/api/learning-content', async route => {
     const body = route.request().postDataJSON()
+    if (body.task !== 'mw-phonetic') return route.fulfill({ json: {
+      senses: body.senses.map((sense: Record<string, unknown>) => ({ ...sense, priority: 'core' })),
+      model: 'test-phonetic', promptVersion: 'mw-test-v1',
+    } })
     expect(body).toEqual({ lemma: 'commuter', senses: [], task: 'mw-phonetic' })
     state.generations++
     if (gate) await gate
@@ -144,7 +149,8 @@ for (const edit of ['transcription', 'word'] as const) test(`a pending AI refere
 for (const failure of ['unconfigured', 'unavailable'] as const) test(`AI ${failure} preserves an existing MW recording and permits saving without a transcription`, async ({ page }) => {
   const state = await setup(page, 'audio-only')
   if (failure === 'unconfigured') await page.route('**/api/learning-content?capabilities=1', route => route.fulfill({ json: { configured: false, model: 'test-phonetic', promptVersion: 'mw-test-v1' } }))
-  else await page.route('**/api/learning-content', route => route.fulfill({ status: 502, json: { error: 'DeepSeek 暂时无法连接，请稍后重试。' } }))
+  else await page.route('**/api/learning-content', route => route.request().postDataJSON().task === 'mw-phonetic'
+    ? route.fulfill({ status: 502, json: { error: 'DeepSeek 暂时无法连接，请稍后重试。' } }) : route.fallback())
   const dialog = await openEditor(page)
   await expect(dialog.getByText('Merriam-Webster 美式真人录音', { exact: true })).toBeVisible()
   await expect(dialog.getByRole('button', { name: '添加到词库' })).toBeEnabled()

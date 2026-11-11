@@ -1,51 +1,64 @@
-// Resume in the click handler, before any network await. In particular, Safari
-// must not be asked to unlock audio only after the MP3 has finished loading.
+// Unlock one native media element in the click, then replace its source with
+// the fetched MP3. Safari grants playback permission to the element itself.
+const activationClip = 'data:audio/wav;base64,UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+
 export class BufferedAudioPlayer {
-  private context?: AudioContext
+  private element?: HTMLAudioElement
 
   available(): boolean {
-    return typeof globalThis.AudioContext !== 'undefined'
+    return typeof globalThis.Audio !== 'undefined'
   }
 
-  play(load: () => Promise<ArrayBuffer>, rate: number, signal: AbortSignal, onDecoded: () => void): Promise<void> {
+  play(load: () => Promise<ArrayBuffer>, rate: number, signal: AbortSignal, onStarted: () => void): Promise<void> {
     return new Promise((resolve, reject) => {
-      let source: AudioBufferSourceNode | undefined
+      let element: HTMLAudioElement | undefined
+      let objectUrl: string | undefined
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let finished = false
+      let recording = false
       const finish = (error?: unknown) => {
         if (finished) return
         finished = true
+        clearTimeout(timer)
         signal.removeEventListener('abort', abort)
-        if (source) {
-          source.onended = null
-          try { source.stop() } catch { /* Not started or already ended. */ }
-          source.disconnect()
+        if (element) {
+          element.onended = null
+          element.onerror = null
+          element.pause()
+          element.removeAttribute('src')
+          element.load()
         }
+        if (objectUrl) URL.revokeObjectURL(objectUrl)
         if (error) reject(error)
         else resolve()
       }
-      let finished = false
       const abort = () => finish(new Error(signal.reason?.name === 'TimeoutError' ? '真人录音播放超时。' : '发音已停止。'))
       if (signal.aborted) { abort(); return }
       signal.addEventListener('abort', abort, { once: true })
       try {
-        this.context ??= new AudioContext()
-        const context = this.context
-        const resumed = context.resume() // Intentionally synchronous with click.
-        void resumed.catch(() => undefined)
+        this.element ??= new Audio()
+        element = this.element
+        const player = element
+        player.preload = 'auto'
+        player.onended = () => { if (recording) finish() }
+        player.onerror = () => finish(new Error('真人录音暂时无法播放。'))
+        player.src = activationClip
+        player.playbackRate = 1
+        const activated = player.play() // Intentionally synchronous with click.
+        timer = setTimeout(() => finish(new Error('浏览器未能启动音频，请重试。')), 4000)
+        void activated.then(() => { clearTimeout(timer); timer = undefined }, finish)
         void (async () => {
           const data = await load()
-          // decodeAudioData may detach its input. Keep the original MP3 bytes
-          // intact for storage; never encode or download the recording again.
-          const decoded = await context.decodeAudioData(data.slice(0))
-          await resumed
           if (finished) return
-          if (context.state !== 'running') throw new Error('请再次点击以允许浏览器播放录音。')
-          source = context.createBufferSource()
-          source.buffer = decoded
-          source.playbackRate.value = Math.min(1.5, Math.max(0.5, rate))
-          source.connect(context.destination)
-          source.onended = () => finish()
-          source.start()
-          onDecoded()
+          await activated
+          if (finished) return
+          objectUrl = URL.createObjectURL(new Blob([data], { type: 'audio/mpeg' }))
+          recording = true
+          player.src = objectUrl
+          player.playbackRate = Math.min(1.5, Math.max(0.5, rate))
+          timer = setTimeout(() => finish(new Error('真人录音播放超时。')), 20000)
+          await player.play()
+          if (!finished) onStarted()
         })().catch(finish)
       } catch (error) { finish(error) }
     })

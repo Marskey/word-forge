@@ -52,6 +52,7 @@ export const useLibrary = defineStore('library', () => {
   async function refresh() {
     await account.initialize()
     selectScope()
+    if (!account.user) { data.value = empty(); ready.value = true; return }
     const current = generation, sequence = ++refreshSequence, source = backend, localCache = cache
     const active = () => generation === current && refreshSequence === sequence
     syncing.value = cloud.value
@@ -78,6 +79,7 @@ export const useLibrary = defineStore('library', () => {
 
   async function mutate<T>(work: (source: LibraryRepository) => Promise<T>): Promise<T> {
     await account.initialize(); selectScope()
+    if (!account.user) throw new Error('请先登录后使用此功能。')
     if (saving.value) throw new Error('正在保存，请稍候。')
     if (cloud.value && !navigator.onLine) throw new Error('当前离线。账号词库需要联网保存，恢复网络后可重试。')
     const current = generation, source = backend

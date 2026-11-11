@@ -5,6 +5,7 @@ import { audio } from '../adapters/audio'
 import { commonsFilename, recordingUrl, type CachedAudioMetadata } from '../domain/audio-cache'
 import { pronunciationFor, type DictionaryPronunciation } from '../domain/content'
 import type { Word } from '../domain/models'
+import { accountFetch } from '../adapters/api'
 
 export const useAudioCache = defineStore('audio-cache', () => {
   const tracks = ref<CachedAudioMetadata[]>([])
@@ -24,17 +25,18 @@ export const useAudioCache = defineStore('audio-cache', () => {
     revision.value++
   }
   audioCacheEvents.addEventListener('saved', saved)
-  function scopeChanged() { controller?.abort(); tracks.value = []; failures.value = []; message.value = ''; error.value = ''; revision.value++; void refresh().catch(() => undefined) }
+  function scopeChanged() { controller?.abort(); tracks.value = []; merriamWebster.value = false; failures.value = []; message.value = ''; error.value = ''; revision.value++; void refresh().catch(() => undefined) }
   audioCacheEvents.addEventListener('scope', scopeChanged)
   onScopeDispose(() => { audioCacheEvents.removeEventListener('saved', saved); audioCacheEvents.removeEventListener('scope', scopeChanged) })
 
   async function refresh() { const source = audioCacheRepository; const metadata = await source.list(); if (source === audioCacheRepository) { tracks.value = metadata; revision.value++ } }
   async function refreshPolicy() {
+    const source = audioCacheRepository
     try {
-      const response = await fetch('/api/audio-download?capabilities=1', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
+      const response = await accountFetch('/api/audio-download?capabilities=1', { cache: 'no-store', signal: AbortSignal.timeout(10000) })
       const value = await response.json() as { merriamWebster?: boolean }
-      merriamWebster.value = response.ok && value.merriamWebster === true
-    } catch { merriamWebster.value = false }
+      if (source === audioCacheRepository) merriamWebster.value = response.ok && value.merriamWebster === true
+    } catch { if (source === audioCacheRepository) merriamWebster.value = false }
   }
   function canDownload(pronunciation?: DictionaryPronunciation) {
     return Boolean(recordingUrl(pronunciation) && (pronunciation?.source === 'merriam-webster' ? merriamWebster.value : commonsFilename(pronunciation?.recordingSourceUrl)))

@@ -1,9 +1,10 @@
 import type { DictionaryPronunciation } from '../domain/content'
 import { preferences } from '../stores/preferences'
-import { recordingUrl } from '../domain/audio-cache'
-import { audioCacheEvents, audioCacheRepository, fetchRecording, recordingCacheAllowed } from './audio-cache'
+import { commonsFilename, recordingUrl } from '../domain/audio-cache'
+import { audioCacheEvents, audioCacheRepository, fetchPlayableRecording } from './audio-cache'
 import { BufferedAudioPlayer } from './buffered-audio'
 import type { CachedAudio } from '../domain/audio-cache'
+import { AccountAccessError } from './api'
 
 interface SpeechProvider {
   available(): boolean
@@ -90,22 +91,23 @@ export function preferredAudioInfo(pronunciation?: DictionaryPronunciation): Pla
 export class PronunciationAudioProvider implements AudioProvider {
   private generation = 0
   private current: { element: HTMLAudioElement; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> } | undefined
-  private prepared = new Map<string, string>()
+  private prepared = new Map<string, { url: string; persistent: boolean }>()
   private cacheGeneration = 0
-  private cacheAllowed = new Map<string, boolean>()
   private buffering?: AbortController
   constructor(
     private readonly speech: SpeechProvider = new BrowserSpeechProvider(),
-    private readonly cache: Pick<typeof audioCacheRepository, 'get'> & Partial<Pick<typeof audioCacheRepository, 'put'>> = audioCacheRepository,
-    private readonly buffered = new BufferedAudioPlayer(),
+    private readonly cacheOverride?: Pick<typeof audioCacheRepository, 'get'> & Partial<Pick<typeof audioCacheRepository, 'put'>>,
+    private readonly buffered: Pick<BufferedAudioPlayer, 'available' | 'play'> = new BufferedAudioPlayer(),
   ) {}
+  private get cache() { return this.cacheOverride ?? audioCacheRepository }
 
-  private remember(recording: CachedAudio): void {
-    if (this.prepared.has(recording.url)) return
-    this.prepared.set(recording.url, URL.createObjectURL(new Blob([recording.data], { type: 'audio/mpeg' })))
+  private remember(recording: CachedAudio, persistent: boolean): void {
+    const existing = this.prepared.get(recording.url)
+    if (existing) { existing.persistent ||= persistent; return }
+    this.prepared.set(recording.url, { url: URL.createObjectURL(new Blob([recording.data], { type: 'audio/mpeg' })), persistent })
     while (this.prepared.size > 4) {
       const oldest = this.prepared.keys().next().value!
-      URL.revokeObjectURL(this.prepared.get(oldest)!)
+      URL.revokeObjectURL(this.prepared.get(oldest)!.url)
       this.prepared.delete(oldest)
     }
   }
@@ -116,19 +118,14 @@ export class PronunciationAudioProvider implements AudioProvider {
     const generation = this.cacheGeneration
     try {
       const recording = await this.cache.get(url)
-      if (recording && generation === this.cacheGeneration) this.remember(recording)
+      if (recording && generation === this.cacheGeneration) this.remember(recording, true)
     } catch { /* Cache failure must not disable online audio or system speech. */ }
-    if (pronunciation && this.buffered.available() && generation === this.cacheGeneration && !this.prepared.has(url)) {
-      const allowed = await recordingCacheAllowed(pronunciation)
-      if (generation === this.cacheGeneration) this.cacheAllowed.set(url, allowed)
-    }
   }
 
   clearPrepared(): void {
     this.stop()
     this.cacheGeneration++
-    this.cacheAllowed.clear()
-    for (const url of this.prepared.values()) URL.revokeObjectURL(url)
+    for (const value of this.prepared.values()) URL.revokeObjectURL(value.url)
     this.prepared.clear()
   }
 
@@ -148,6 +145,7 @@ export class PronunciationAudioProvider implements AudioProvider {
       clearTimeout(current.timer)
       current.element.onended = null
       current.element.onerror = null
+      current.element.onplaying = null
       current.element.pause()
       current.element.removeAttribute('src')
       current.element.load()
@@ -168,16 +166,22 @@ export class PronunciationAudioProvider implements AudioProvider {
         this.current = undefined
         element.onended = null
         element.onerror = null
+        element.onplaying = null
         element.pause()
         element.removeAttribute('src')
         element.load()
         if (error) reject(error)
         else resolve()
       }
-      const timer = setTimeout(() => finish(new Error('真人录音播放超时。')), 20000)
+      const timer = setTimeout(() => finish(new Error('真人录音加载超时。')), url.startsWith('blob:') ? 20000 : 8000)
       this.current = { element, reject, timer }
       element.onended = () => finish()
       element.onerror = () => finish(new Error('真人录音暂时无法播放。'))
+      element.onplaying = () => {
+        if (this.current?.element !== element) return
+        clearTimeout(this.current.timer)
+        this.current.timer = setTimeout(() => finish(new Error('真人录音播放超时。')), 20000)
+      }
       try { void element.play().catch(() => finish(new Error('真人录音暂时无法播放。'))) }
       catch { finish(new Error('真人录音暂时无法播放。')) }
     })
@@ -194,29 +198,37 @@ export class PronunciationAudioProvider implements AudioProvider {
       try {
         const cached = this.prepared.get(url)
         if (cached) {
-          const local = { ...preferred, label: `${preferred.label} · 本地离线` }
+          const local = { ...preferred, label: `${preferred.label} · ${cached.persistent ? '本地离线' : '已缓冲'}` }
           onSource?.(local)
-          try { await this.playRecording(cached, rate); return local }
+          try { await this.playRecording(cached.url, rate); return local }
           catch (error) { if (generation !== this.generation) throw error }
           onSource?.({ ...preferred, warning: '本地录音无法播放，正在尝试同一来源的在线录音。' })
         }
-        if (this.cacheAllowed.get(url) && pronunciation && this.buffered.available()) {
+        if (pronunciation && this.buffered.available() && (pronunciation.source === 'merriam-webster' || commonsFilename(pronunciation.recordingSourceUrl))) {
           const controller = new AbortController()
           this.buffering = controller
-          const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25000)])
+          const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(35000)])
           let recording: CachedAudio | undefined
+          let cacheAllowed = false
           let saving = Promise.resolve()
           let info = preferred
           try {
             await this.buffered.play(async () => {
-              recording = await fetchRecording(pronunciation, signal)
+              const loaded = await fetchPlayableRecording(pronunciation, signal)
+              recording = loaded.recording
+              cacheAllowed = loaded.cacheAllowed
               return recording.data
             }, rate, signal, () => {
               if (!recording || signal.aborted) return
-              this.remember(recording)
-              if (this.cache.put) saving = this.cache.put(recording).then(metadata => {
-                audioCacheEvents.dispatchEvent(new CustomEvent('saved', { detail: metadata }))
-                if (generation === this.generation) {
+              this.remember(recording, false)
+              if (!cacheAllowed) {
+                info = { ...preferred, label: `${preferred.label} · 已缓冲` }
+                onSource?.(info)
+              }
+              if (cacheAllowed && this.cache.put) saving = this.cache.put(recording).then(metadata => {
+                if (generation === this.generation && !signal.aborted) {
+                  this.remember(recording!, true)
+                  audioCacheEvents.dispatchEvent(new CustomEvent('saved', { detail: metadata }))
                   info = { ...preferred, label: `${preferred.label} · 已自动保存` }
                   onSource?.(info)
                 }
@@ -229,7 +241,7 @@ export class PronunciationAudioProvider implements AudioProvider {
             await saving
             return info
           } catch (error) {
-            if (generation !== this.generation) throw error
+            if (generation !== this.generation || error instanceof AccountAccessError) throw error
             // Keep the same source on a proxy/decode failure. Never save a
             // second response or silently mix this word's pronunciation pair.
             onSource?.({ ...preferred, warning: '自动保存暂不可用，正在尝试同一来源的在线录音。' })
@@ -238,7 +250,7 @@ export class PronunciationAudioProvider implements AudioProvider {
         await this.playRecording(url, rate)
         return preferred
       } catch (error) {
-        if (generation !== this.generation) throw error
+        if (generation !== this.generation || error instanceof AccountAccessError) throw error
         if (mode === 'recording-only') throw new Error('真人录音播放失败；已按设置关闭合成语音回退。请重试或跳过。', { cause: error })
         if (!this.speech.available()) throw new Error('真人录音无法播放，系统语音也不可用。请重试或跳过。', { cause: error })
         const fallback: PlaybackInfo = { source: 'tts', label: '系统合成语音 · en-US', warning: '真人录音暂不可用，已切换系统合成语音；词典音标不是此合成语音的配套标注。' }

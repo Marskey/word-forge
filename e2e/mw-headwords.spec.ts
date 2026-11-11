@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import type { Page } from '@playwright/test'
 import { handleLookup } from '../server/lookup'
 import { handlePronunciation } from '../server/pronunciation'
 import { rawMwCeremony } from '../tests/fixtures/mw-headwords'

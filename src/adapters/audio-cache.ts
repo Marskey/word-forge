@@ -1,3 +1,4 @@
+import { accountFetch, AccountAccessError } from './api'
 import { commonsFilename, maxAudioBytes, maxAudioCacheBytes, recordingUrl, type CachedAudio, type CachedAudioMetadata } from '../domain/audio-cache'
 import type { DictionaryPronunciation, SourceCredit } from '../domain/content'
 
@@ -5,16 +6,6 @@ export class AudioStorageError extends Error {}
 
 // Keeps cache controls in sync with playback without coupling the player to Pinia.
 export const audioCacheEvents = new EventTarget()
-
-export async function recordingCacheAllowed(pronunciation: DictionaryPronunciation): Promise<boolean> {
-  if (!recordingUrl(pronunciation)) return false
-  if (pronunciation.source === 'wiktionary') return Boolean(commonsFilename(pronunciation.recordingSourceUrl))
-  try {
-    const response = await fetch('/api/audio-download?capabilities=1', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
-    const policy = await response.json() as { merriamWebster?: boolean }
-    return response.ok && policy.merriamWebster === true
-  } catch { return false }
-}
 
 function result<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -129,14 +120,23 @@ export class AudioCacheRepository {
 }
 
 export async function fetchRecording(pronunciation: DictionaryPronunciation, signal?: AbortSignal, fetcher: typeof fetch = fetch): Promise<CachedAudio> {
+  return (await requestRecording(pronunciation, false, signal, fetcher)).recording
+}
+
+export function fetchPlayableRecording(pronunciation: DictionaryPronunciation, signal?: AbortSignal, fetcher: typeof fetch = fetch) {
+  return requestRecording(pronunciation, pronunciation.source === 'merriam-webster', signal, fetcher)
+}
+
+async function requestRecording(pronunciation: DictionaryPronunciation, playback: boolean, signal: AbortSignal | undefined, fetcher: typeof fetch) {
   const url = recordingUrl(pronunciation)
   if (!url) throw new Error('没有可下载的配套美式录音。')
   const file = pronunciation.source === 'wiktionary' ? commonsFilename(pronunciation.recordingSourceUrl) : undefined
   if (pronunciation.source === 'wiktionary' && !file) throw new Error('缺少录音来源文件，请重新查词后再下载。')
-  const params = new URLSearchParams({ source: pronunciation.source, url, ...(file ? { file } : {}) })
-  const response = await fetcher(`/api/audio-download?${params}`, { signal: AbortSignal.any([AbortSignal.timeout(22000), ...(signal ? [signal] : [])]), cache: 'no-store', credentials: 'same-origin', redirect: 'error' })
+  const params = new URLSearchParams({ source: pronunciation.source, url, ...(file ? { file } : {}), ...(playback ? { playback: '1' } : {}) })
+  const response = await accountFetch(`/api/audio-download?${params}`, { signal: AbortSignal.any([AbortSignal.timeout(playback ? 12000 : 30000), ...(signal ? [signal] : [])]), cache: 'no-store', credentials: 'same-origin', redirect: 'error' }, fetcher)
   if (!response.ok) {
-    const body = await response.json().catch(() => ({})) as { error?: string }
+    const body = await response.json().catch(() => ({})) as { error?: string; code?: string }
+    if (response.status === 401 || body.code?.startsWith('auth-') || body.code === 'access-denied') throw new AccountAccessError(body.error || '请先登录后使用此功能。')
     throw new Error(body.error || '录音下载失败，请重试。')
   }
   if (!response.headers.get('content-type')?.startsWith('audio/mpeg') || !response.body) throw new Error('下载结果不是有效的 MP3 录音。')
@@ -160,7 +160,8 @@ export async function fetchRecording(pronunciation: DictionaryPronunciation, sig
   const data = await new Blob(chunks).arrayBuffer()
   const bytes = new Uint8Array(data)
   if (!size || !((bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) || (bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xe0) === 0xe0))) throw new Error('录音数据不完整或格式无效，未保存。')
-  return { url, source: pronunciation.source, credit, savedAt: new Date().toISOString(), bytes: size, data }
+  const recording: CachedAudio = { url, source: pronunciation.source, credit, savedAt: new Date().toISOString(), bytes: size, data }
+  return { recording, cacheAllowed: !playback || response.headers.get('X-WordForge-Audio-Cache') === '1' }
 }
 
 export let audioCacheRepository = new AudioCacheRepository()

@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import type { Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { lookupFixture } from '../tests/fixtures/dictionary'
 import type { LookupResult } from '../src/domain/content'
@@ -257,18 +258,36 @@ test('a dictionary miss generates separate common senses even when AI configurat
   await expect(page.getByText('含 AI 生成内容', { exact: true })).toHaveCount(2)
 })
 
-test('manual AI completion explains when all fields are already complete without sending a generation request', async ({ page }) => {
+test('complete text is assessed once and the button disables when content and priorities are complete', async ({ page }) => {
   await stubCapabilities(page, true)
   let generations = 0
   await page.route('**/api/learning-content', route => {
     generations++
-    return route.fulfill({ json: { senses, model: 'test-deepseek', promptVersion: 'test-v1' } })
+    return route.fulfill({ json: { senses: senses.map(sense => ({ ...sense, priority: 'core' })), model: 'test-deepseek', promptVersion: 'test-v1' } })
   })
   const dialog = await openEditor(page)
-  await dialog.getByRole('button', { name: 'DeepSeek 补全缺失内容' }).click()
-  await expect(dialog.getByRole('status')).toHaveText('当前词义内容已齐全，无需补全；未发送生成请求。')
+  const button = dialog.locator('.ai-completion').getByRole('button')
+  await expect(button).toBeDisabled()
+  await expect(button).toHaveText('内容已齐全，无需补全')
+  await expect(dialog.getByRole('status')).toHaveText('已评估 2 个词义的学习优先级，请核对内容并添加到词库。')
+  await button.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: test.info().outputPath('ai-complete.png') })
+  await dialog.getByLabel(/^例句翻译/).fill('')
+  await expect(button).toBeEnabled()
+  await expect(button).toHaveText('DeepSeek 补全缺失内容')
+  await dialog.getByLabel(/^例句翻译/).fill(senses[0]!.exampleTranslation)
+  await expect(button).toBeDisabled()
+  await dialog.getByLabel('词义 2 例句翻译').fill('')
+  await expect(button).toBeEnabled()
+  await dialog.getByLabel('词义 2 例句翻译').fill(senses[1]!.exampleTranslation)
+  await expect(button).toBeDisabled()
+  await dialog.getByLabel('词性（Part of Speech）').fill('')
+  await expect(button).toBeEnabled()
+  await dialog.getByLabel('词性（Part of Speech）').fill('adjective')
+  await expect(button).toBeDisabled()
+  await expect(button).toHaveText('内容已齐全，无需补全')
   await expect(dialog.getByLabel('简单英文解释')).toHaveValue(senses[0]!.definition)
-  expect(generations).toBe(0)
+  expect(generations).toBe(1)
 })
 
 for (const changesExample of [false, true]) test(`manual AI completion reports ${changesExample ? 'an unusable translation without changes' : 'successful changes'} for a saved word`, async ({ page }) => {

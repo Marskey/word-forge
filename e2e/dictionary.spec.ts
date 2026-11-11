@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import type { Page } from '@playwright/test'
 import { lookupFixture } from '../tests/fixtures/dictionary'
 
 async function openEditor(page: Page) {
@@ -216,6 +217,7 @@ test('listening prioritizes the saved recording and labels a TTS fallback withou
       onerror: (() => void) | null = null
       pause() {} load() {} removeAttribute() {}
       play() {
+        if (this.src.startsWith('data:')) return Promise.resolve()
         recordings.push(this.src)
         if (Reflect.get(window, '__failRecording')) return Promise.reject(new Error('recording unavailable'))
         setTimeout(() => this.onended?.(), 10)

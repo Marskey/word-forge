@@ -7,6 +7,7 @@ import { formatDate } from '../domain/format'
 import AppIcon from '../components/AppIcon.vue'
 import AudioButton from '../components/AudioButton.vue'
 import WordEditor from '../components/WordEditor.vue'
+import WordFrequency from '../components/WordFrequency.vue'
 import { phoneticLabel, pronunciationFor } from '../domain/content'
 import AudioDownload from '../components/AudioDownload.vue'
 import SenseContent from '../components/SenseContent.vue'
@@ -68,6 +69,7 @@ async function remove() {
   <RouterLink to="/words" class="text-link back-link"><AppIcon name="back" :size="17" />返回词库</RouterLink>
   <div v-if="!word" class="empty-state panel"><h1>这个单词已不在词库中</h1><RouterLink to="/words" class="btn btn-primary">返回词库</RouterLink></div>
   <template v-else><section class="panel detail-panel"><div class="detail-word-top"><div><span v-if="word.archivedAt" class="tiny-badge">已归档</span><h1 lang="en">{{ word.lemma }}</h1><p v-if="word.phonetic" class="detail-phonetic">{{ word.phonetic }}<small class="block mt-2 text-xs">{{ word.enrichment?.sources.phonetic ? phoneticLabel(word) : '手动标注' }}</small></p></div><button class="btn btn-outline" @click="editing = true"><AppIcon name="edit" :size="17" />编辑单词</button></div><AudioButton :text="word.lemma" :pronunciation="pronunciationFor(word)" />
+    <WordFrequency :lemma="word.lemma" :enrichment="word.enrichment" />
     <div v-if="pronunciationFor(word)?.source !== 'merriam-webster'" class="my-3">
       <button class="btn btn-outline" :disabled="switchingSource || store.saving" @click="switchToMw">{{ switchingSource ? '正在查询 MW 配套读音…' : '换用 MW 音标与真人录音' }}</button>
     </div>

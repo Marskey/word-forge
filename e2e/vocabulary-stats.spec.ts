@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import type { Page } from '@playwright/test'
 import { createSchedule, schedulerAdapter, schedulerVersion } from '../src/adapters/scheduler'
 import { vocabularyStats } from '../src/domain/vocabulary-stats'
 import { cardTypes, type Snapshot, type StudyCard, type Word } from '../src/domain/models'

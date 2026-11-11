@@ -12,7 +12,10 @@ export const useAccount = defineStore('account', () => {
   const recovering = ref(false)
   const scope = computed(() => user.value?.id ?? 'local')
   let initialization: Promise<void> | undefined
-  function sessionChanged(session: Session | null) { user.value = session?.user ?? null }
+  function sessionChanged(session: Session | null) {
+    const candidate = session?.user
+    user.value = candidate?.role === 'authenticated' && !candidate.is_anonymous && candidate.email_confirmed_at && candidate.email ? candidate : null
+  }
   function initialize(): Promise<void> {
     return initialization ??= (async () => {
       try {
@@ -59,13 +62,6 @@ export const useAccount = defineStore('account', () => {
       return result
     })
   }
-  async function signUp(email: string, password: string) {
-    await perform(async () => {
-      const result = await requiredClient().auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: `${location.origin}/account` } })
-      if (!result.error && result.data.session) sessionChanged(result.data.session)
-      return result
-    })
-  }
   async function resetPassword(email: string) {
     await perform(() => requiredClient().auth.resetPasswordForEmail(email.trim(), { redirectTo: `${location.origin}/account?reset=1` }))
   }
@@ -80,5 +76,5 @@ export const useAccount = defineStore('account', () => {
       return result
     })
   }
-  return { user, ready, busy, configured, error, recovering, scope, initialize, signIn, signUp, resetPassword, updatePassword, signOut }
+  return { user, ready, busy, configured, error, recovering, scope, initialize, signIn, resetPassword, updatePassword, signOut }
 })

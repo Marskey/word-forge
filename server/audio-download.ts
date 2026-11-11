@@ -29,10 +29,11 @@ export async function handleAudioDownload(request: Request, env: AudioDownloadEn
   if (params.get('capabilities') === '1') return Response.json({ merriamWebster: licensed }, { headers })
   const source = params.get('source')
   if (source !== 'wiktionary' && source !== 'merriam-webster') return json('不支持此录音来源。', 400)
+  const playback = source === 'merriam-webster' && params.get('playback') === '1'
   const url = recordingUrl({ source, entryId: '', dialect: 'en-US', notation: 'ipa', transcription: '', recordingUrl: params.get('url') ?? '' })
   if (!url) return json('录音地址无效。', 400)
-  if (source === 'merriam-webster' && !licensed) return json('MW 尚未启用离线下载。取得离线存储许可后可由服务器启用；也可在编辑单词时选择带开放许可的 Wiktionary 配套读音。', 403)
-  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(18000)])
+  if (source === 'merriam-webster' && !licensed && !playback) return json('MW 尚未启用离线下载。取得离线存储许可后可由服务器启用；也可在编辑单词时选择带开放许可的 Wiktionary 配套读音。', 403)
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(playback ? 8000 : 18000)])
   try {
     let credit: SourceCredit
     if (source === 'wiktionary') {
@@ -58,11 +59,11 @@ export async function handleAudioDownload(request: Request, env: AudioDownloadEn
       credit = verified
     } else {
       if (!/^https:\/\/media\.merriam-webster\.com\/audio\/prons\/en\/us\/mp3\/(?:bix|gg|number|[a-z])\/[a-z0-9_-]+\.mp3$/i.test(url)) return json('MW 录音路径无效。', 400)
-      credit = { name: 'Merriam-Webster', author: 'Merriam-Webster', url: 'https://dictionaryapi.com/', licenseName: '账户离线存储许可（由服务器配置）', licenseUrl: 'https://dictionaryapi.com/info/terms-of-service' }
+      credit = { name: 'Merriam-Webster', author: 'Merriam-Webster', url: 'https://dictionaryapi.com/', licenseName: licensed ? '账户离线存储许可（由服务器配置）' : '仅本次在线播放', licenseUrl: 'https://dictionaryapi.com/info/terms-of-service' }
     }
     const encodedCredit = encodeURIComponent(JSON.stringify(credit))
     if (encodedCredit.length > 6000) return json('录音署名信息过长，暂时无法下载。', 502)
-    const response = await fetcher(new URL(url), { signal, redirect: 'error', credentials: 'omit', headers: { Accept: 'audio/mpeg' } })
+    const response = await fetcher(new URL(url), { signal, redirect: 'manual', credentials: 'omit', headers: { Accept: 'audio/mpeg' } })
     if (!response.ok || !response.body) return json('录音下载失败，请稍后重试。', 502)
     if (!response.headers.get('content-type')?.split(';')[0]?.trim().match(/^audio\/(?:mpeg|mp3)$/i)) return json('服务器返回的不是 MP3 录音。', 502)
     if (Number(response.headers.get('content-length')) > maxAudioBytes) { await response.body.cancel(); return json('录音超过 2 MB，未保存。', 413) }
@@ -79,7 +80,8 @@ export async function handleAudioDownload(request: Request, env: AudioDownloadEn
       }
     } finally { await reader.cancel().catch(() => undefined); reader.releaseLock() }
     if (!size) return json('录音为空，未保存。', 502)
-    return new Response(new Blob(chunks, { type: 'audio/mpeg' }), { headers: { ...headers, 'Content-Type': 'audio/mpeg', 'X-WordForge-Audio-Credit': encodedCredit, 'Content-Length': String(size) } })
+    return new Response(new Blob(chunks, { type: 'audio/mpeg' }), { headers: { ...headers, 'Content-Type': 'audio/mpeg', 'X-WordForge-Audio-Credit': encodedCredit,
+      'X-WordForge-Audio-Cache': source === 'merriam-webster' && !licensed ? '0' : '1', 'Content-Length': String(size) } })
   } catch {
     // Do not echo upstream URLs, metadata markup or credentials.
     return json('录音下载或许可查询失败，请检查网络后重试。', 502)

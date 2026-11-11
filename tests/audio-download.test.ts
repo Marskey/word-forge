@@ -3,6 +3,7 @@ import { handleAudioDownload } from '../server/audio-download'
 import { fetchRecording } from '../src/adapters/audio-cache'
 import { maxAudioBytes } from '../src/domain/audio-cache'
 import { audioCredit, commonsInfo, commonsMetadata, mp3, pronunciation } from './fixtures/audio'
+vi.mock('../src/adapters/supabase', () => ({ getCloudClient: () => ({ auth: { getSession: async () => ({ data: { session: { access_token: 'test-user-token' } }, error: null }) } }) }))
 
 const request = (params: Record<string, string> = {}) => new Request(`http://localhost/api/audio-download?${new URLSearchParams({ source: 'wiktionary', file: 'En-us-meditate.ogg', url: pronunciation.recordingUrl!, ...params })}`)
 const fake = (info: unknown = commonsInfo, audio = () => new Response(mp3, { headers: { 'Content-Type': 'audio/mpeg' } })) => vi.fn<typeof fetch>(async input => new URL(String(input)).hostname === 'commons.wikimedia.org' ? Response.json(commonsMetadata(info)) : audio())
@@ -16,7 +17,7 @@ describe('licensed audio download proxy', () => {
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(mp3)
     expect(JSON.parse(decodeURIComponent(response.headers.get('x-wordforge-audio-credit')!))).toMatchObject(audioCredit)
     expect(fetcher).toHaveBeenCalledTimes(2)
-    expect(fetcher.mock.calls[1]?.[1]).toMatchObject({ redirect: 'error', credentials: 'omit' })
+    expect(fetcher.mock.calls[1]?.[1]).toMatchObject({ redirect: 'manual', credentials: 'omit' })
   })
   it('accepts MediaWiki canonical filename normalization from the exact requested title', async () => {
     const metadata = commonsMetadata()

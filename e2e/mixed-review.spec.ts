@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import type { Page } from '@playwright/test'
 import type { Snapshot } from '../src/domain/models'
 import { lookupFixture } from '../tests/fixtures/dictionary'
 
@@ -35,6 +36,9 @@ async function snapshot(page: Page): Promise<Snapshot> {
 
 test('mixed review evaluates one ability per word, preserves siblings and postpones them across refresh', async ({ page }) => {
   await addWord(page)
+  await page.goto('/')
+  await expect(page.locator('.stats-grid .stat-card').first().locator('strong')).toHaveText('1张')
+  await expect(page.getByRole('heading', { name: '1 张卡片待复习', exact: true })).toBeVisible()
   const before = await snapshot(page)
   await page.goto('/study?mode=all')
   await expect(page.getByRole('button', { name: '开始练习 · 1 张卡片', exact: true })).toBeVisible()
@@ -49,14 +53,21 @@ test('mixed review evaluates one ability per word, preserves siblings and postpo
   expect(after.events).toHaveLength(1)
   expect(after.events[0]).toMatchObject({ mode: 'spelling', isCorrect: true, rating: 3 })
   expect(after.cards.filter(card => card.cardType !== 'spelling')).toEqual(before.cards.filter(card => card.cardType !== 'spelling'))
+  await page.goto('/')
+  await expect(page.locator('.stats-grid .stat-card').first().locator('strong')).toHaveText('0张')
+  await expect(page.getByRole('heading', { name: '稍后继续复习', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: '开始今日复习', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /词义识别/ })).toContainText('1 张待学习')
+  await expect(page.getByRole('link', { name: /听写训练/ })).toContainText('1 张待学习')
   await page.goto('/study?mode=all')
   await page.reload()
   await expect(page.getByRole('button', { name: '稍后再来复习', exact: true })).toBeDisabled()
   await expect(page.getByRole('status').filter({ hasText: '下次复习时间：' })).toBeVisible()
   await expect(page.getByRole('link', { name: '前往词库添加单词', exact: true })).toHaveCount(0)
   await page.clock.setFixedTime(new Date(now.getTime() + 10 * 60000))
-  await page.reload()
-  await page.getByRole('button', { name: '开始练习 · 1 张卡片', exact: true }).click()
+  await page.goto('/')
+  await expect(page.locator('.stats-grid .stat-card').first().locator('strong')).toHaveText('1张')
+  await page.getByRole('link', { name: '开始今日复习', exact: true }).click()
   await expect(page.locator('.review-progress')).toContainText('听写训练')
   await expect(page.getByText('meditate', { exact: true })).toHaveCount(0)
 })

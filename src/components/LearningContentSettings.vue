@@ -2,6 +2,9 @@
 import { onMounted, ref } from 'vue'
 import { aiCapabilities, type AiCapabilities } from '../adapters/learning-content'
 import { preferences, savePreferences } from '../stores/preferences'
+import { useAccount } from '../stores/account'
+import BatchSensePriorities from './BatchSensePriorities.vue'
+const account = useAccount()
 const config = ref<AiCapabilities>()
 const error = ref('')
 const message = ref('')
@@ -48,7 +51,10 @@ onMounted(refresh)
         <span v-else class="card-note">{{ loading ? '正在读取配置…' : error ? '暂未读取到配置' : '配置 Key 后启用' }}</span>
         <button type="button" class="text-link" aria-label="刷新 DeepSeek 配置状态" :disabled="loading" @click="refresh">{{ loading ? '刷新中…' : '刷新状态' }}</button>
       </div>
+      <p v-if="config?.configured && config.accessConfigured === false" class="settings-hint">AI 访问权限尚未配置，请联系管理员。</p>
+      <p v-else-if="config?.configured && config.requiresAuth && !account.user" class="settings-hint"><RouterLink to="/account" class="text-link">登录后使用 AI</RouterLink></p>
       <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+      <BatchSensePriorities :config="config" :loading="loading" />
     </section>
   </div>
 </template>

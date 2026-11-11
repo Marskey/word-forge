@@ -41,7 +41,7 @@ async function signOut() { try { await account.signOut() } catch { /* Account er
         <button class="btn btn-outline" :disabled="!confirmed || busy" @click="upload">确认上传本机词库</button>
       </div>
     </template>
-    <div v-else-if="account.configured" class="flex flex-wrap gap-3"><RouterLink to="/account" class="btn btn-primary">登录</RouterLink><RouterLink to="/account?mode=signup" class="btn btn-outline">创建账号</RouterLink></div>
+    <div v-else-if="account.configured" class="flex flex-wrap items-center gap-3"><RouterLink to="/account" class="btn btn-primary">登录</RouterLink><span class="settings-hint">账号由管理员创建</span></div>
     <p v-else class="settings-hint">云同步服务尚未启用。</p>
     <p v-if="message" role="status" class="success-text">{{ message }}</p>
     <p v-if="error || account.error || library.syncError" role="alert" class="error-text">{{ error || account.error || library.syncError }}</p>
@@ -51,6 +51,7 @@ async function signOut() { try { await account.signOut() } catch { /* Account er
 <style scoped>
 .cloud-panel { padding: 28px; margin-bottom: 22px; scroll-margin-top: 24px; }
 .cloud-panel > .section-title { margin-bottom: 20px; }
+.cloud-panel span.settings-hint { margin: 0; }
 .account-email { font-weight: 600; overflow-wrap: anywhere; }
 .sync-state { color: #78896e; font-size: 12px; margin: 10px 0 20px; }
 .cloud-panel > [role] { margin-top: 18px; }

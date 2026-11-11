@@ -128,7 +128,7 @@ describe('Learners first and related-word persistence', () => {
     expect(body.warnings.join('')).toContain('Learners 释义查询失败')
     expect(fake.mock.calls.filter(([input]) => String(input).includes('/references/'))).toHaveLength(1)
   })
-  it('preserves word IDs, schedules and events across metadata updates/reopen; restricted forms stay out of export', async () => {
+  it('preserves word IDs, schedules and events across metadata updates/reopen and all word forms in backups', async () => {
     const repo = new LocalRepository(`word-forms-${crypto.randomUUID()}`)
     try {
       const entry = lookupFixture.entries[0]!
@@ -144,7 +144,7 @@ describe('Learners first and related-word persistence', () => {
       expect(after.words[0]!.id).toBe(word.id)
       expect(after.cards).toEqual(reviewed.cards)
       expect(after.events).toEqual(reviewed.events)
-      expect(createBackup(after).words[0]!.enrichment!.wordForms).toEqual([])
+      expect(createBackup(after).words[0]!.enrichment!.wordForms).toEqual(forms())
       expect(after.words[0]!.enrichment!.wordForms).toHaveLength(3)
     } finally { await repo.close() }
   })
