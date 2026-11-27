@@ -74,14 +74,24 @@ MERRIAM_WEBSTER_AUDIO_CACHE_LICENSED=true
 
 ## Cloudflare Pages
 
-当前使用 **Pages + Functions**。账号同步配置后可用；当前没有 PWA。本轮没有执行线上部署。
+生产部署使用 Pages 项目 `word-forge` 的 `main` 分支。GitHub Actions 从项目根目录运行 Wrangler，同时发布构建好的 `dist/` 和 `functions/`。
 
-1. 将源码推送到自己的 Git 仓库，在 Cloudflare → Workers & Pages → Create → Pages 中连接仓库。
-2. 构建命令 `npm run build`，输出目录 `dist`，Node 版本设为 `26`，安装使用锁文件。
-3. 启用账号时，为对应构建环境设置两个公开 Supabase 变量，修改后重新构建，并在 Supabase 中设置固定域名回调。若手动上传 dist，则需要先在本机构建环境设置变量。
-4. Pages 的 SPA fallback 可将未知路径交给根 `index.html`。本项目不提供顶层 `404.html`；部署后实测直接打开 `/words` 和 `/study`。
-5. 确保根目录 `functions/` 随源码发布，Pages 自动编译 `functions/api/dictionary.ts`；当前不需要 MW Key。安装当前稳定 Wrangler 后可在项目根目录运行 `npx wrangler pages dev dist` 联调。手动发布使用 `npx wrangler pages deploy dist --project-name <你的项目名>`，不要用仅上传静态文件的方式遗漏 Functions，也不要把 `/api/*` 重写成 HTML。
-6. 使用默认 `*.pages.dev` 或自己的 HTTPS 域名。部署后验证未登录访问 `/api/dictionary?word=meditate` 返回 401、页面跳转登录，登录后查词和配套录音成功、详情路由及 iPhone 输入可用。确认公开注册关闭、重置密码、两个账号隔离和 AI 邮箱名单。手动部署本项目使用 `npm run build` 后执行 `npx wrangler pages deploy dist --project-name word-forge --branch main`，生产分支需一致。
+### GitHub 自动部署
+
+在首次推送前，打开 GitHub 仓库的 **Settings → Secrets and variables → Actions**，配置以下仓库级值。
+
+| 类型 | 名称 | 值 |
+| --- | --- | --- |
+| Secret | `CLOUDFLARE_API_TOKEN` | 在 Cloudflare 创建 API Token，权限选 **Account → Cloudflare Pages → Edit**，账号范围选现有站点所在账号 |
+| Variable | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare 中该账号的 Account ID |
+| Variable | `VITE_SUPABASE_URL` | 正式站点使用的 Supabase 项目 URL |
+| Variable | `VITE_SUPABASE_PUBLISHABLE_KEY` | 同一项目的公开 publishable key 或 anon key |
+
+后两个值可从本机已验证的生产构建配置中取得。Functions 使用的服务端变量和密钥继续由 Pages 项目的生产环境提供，详见 [账号与 API 配置](ai-access.md)。
+
+推送到 GitHub 的 `main` 分支（包括合并 PR）即触发部署。仓库的 **Actions → Deploy WordForge** 会显示安装、单元测试、构建和上传结果。首次配置有误时，可在修正变量或密钥后重新运行失败的任务。发布完成后打开正式域名，检查登录页和直接访问 `/words` 的跳转，未登录请求 `/api/dictionary?word=meditate` 应返回 401。
+
+手动发布可在项目根目录运行 `npm run build`，然后运行 `npx wrangler pages deploy dist --project-name word-forge --branch main`。
 
 ### 本地正常、Pages 上所有词典请求立即 502
 
