@@ -12,3 +12,6 @@ test-results/
 .wrangler/
 .local-data/
 __pycache__/
+*.swp
+*.swo
+/output/visualizations/card-motion-options.html
