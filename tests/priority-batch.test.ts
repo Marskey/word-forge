@@ -67,6 +67,17 @@ describe('one-click assessment of existing words', () => {
     expect(state.assess).toHaveBeenCalledTimes(2)
   })
 
+  it('retains the manually chosen primary sense when AI recommends a different one', async () => {
+    const original = word('flat')
+    original.senses![0]!.isPrimary = true
+    original.senses!.push({ ...original.senses![0]!, id: 'apartment', isPrimary: false, meaningZh: '公寓' })
+    const state = harness([original])
+    state.assess.mockImplementationOnce(async (lemma, senses) => ({ ...output(lemma, senses), senses: senses.map(sense => ({ ...sense,
+      priority: sense.id === 'apartment' ? 'core' : 'specialized' })) }))
+    expect(await assessWordPriorities([original], state.options)).toMatchObject({ saved: 1, failures: [] })
+    expect(state.data.get(original.id)).toMatchObject({ meaningZh: '自己的中文', senses: [{ id: 'flat-one', isPrimary: true }, { id: 'apartment' }] })
+  })
+
   it('can assess Chinese-only legacy words without filling or rewriting any text', async () => {
     const legacy = { ...word('flat'), senses: undefined, definition: '', partOfSpeech: '', exampleText: '', exampleTranslation: '' }
     const state = harness([legacy])

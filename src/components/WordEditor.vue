@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Word } from '../domain/models'
-import type { ContentField, HeadwordSuggestion, LookupEntry, WordEnrichment, PronunciationChoice, WordSense } from '../domain/content'
+import type { ContentField, HeadwordSuggestion, LookupEntry, LookupResult, LookupSnapshot, WordEnrichment, PronunciationChoice, WordSense } from '../domain/content'
 import { phoneticLabel, pronunciationFor } from '../domain/content'
 import { normalizeLemma } from '../domain/learning'
 import { dictionary } from '../adapters/dictionary'
@@ -16,13 +16,17 @@ import { groupSenses, isLegacyTranslation, needsAiAssistance, needsAiCompletion,
 import { aiCapabilities, generateLearningContent, mergeGenerated, type AiCapabilities } from '../adapters/learning-content'
 import SenseGroups from './SenseGroups.vue'
 import WordFrequency from './WordFrequency.vue'
+import { useModalDialog } from '../composables/use-modal-dialog'
 import { parseTags, suggestedTags } from '../domain/tags'
+import { preferences, type PronunciationSource } from '../stores/preferences'
 
-const props = defineProps<{ word?: Word; initialLemma?: string }>()
+const props = defineProps<{ word?: Word; initialLemma?: string; initialLookup?: LookupSnapshot }>()
 const emit = defineEmits<{ close: []; saved: [id: string] }>()
 const store = useLibrary()
 const initialWord = props.word ? withPrimarySense(props.word) : undefined
-const lemma = ref(props.word?.lemma ?? props.initialLemma ?? '')
+const lemma = ref(props.word?.lemma ?? props.initialLemma ?? props.initialLookup?.lemma ?? '')
+const inheritedLookup = !props.word && props.initialLookup && normalizeLemma(props.initialLookup.lemma) === normalizeLemma(lemma.value)
+  ? JSON.parse(JSON.stringify(props.initialLookup)) as LookupSnapshot : undefined
 const meaningZh = ref(initialWord?.meaningZh ?? '')
 const phonetic = ref(props.word?.phonetic ?? '')
 const definition = ref(initialWord?.definition ?? '')
@@ -38,6 +42,7 @@ function toggleTag(tag: string) {
 }
 const partOfSpeech = ref(initialWord?.partOfSpeech ?? initialWord?.senses?.[0]?.partOfSpeech ?? '')
 const primarySenseId = ref(initialWord?.senses?.[0]?.id ?? 'legacy')
+const primaryChosen = ref(initialWord?.senses?.[0]?.isPrimary === true)
 const learningPriority = ref<WordSense['learningPriority']>(initialWord?.senses?.[0]?.learningPriority)
 const extraSenses = ref<WordSense[]>(initialWord ? JSON.parse(JSON.stringify(sensesFor(initialWord).slice(1))) as WordSense[] : [])
 const aiConfig = ref<AiCapabilities>()
@@ -68,15 +73,16 @@ const lookupError = ref('')
 const warnings = ref<string[]>([])
 const entries = ref<LookupEntry[]>([])
 const headwords = ref<HeadwordSuggestion[]>([])
-const selectedId = ref('')
 const loading = ref(false)
 const pronunciationLoading = ref(false)
 const phoneticRevision = ref(0)
+const pronunciationSource = ref<PronunciationSource>(props.word?.enrichment?.pronunciation?.source ?? (props.word?.enrichment?.sources.phonetic?.name === 'DeepSeek AI 生成' ? 'merriam-webster' : inheritedLookup?.pronunciationSource ?? preferences.value.pronunciationSource))
+const pronunciationResult = ref<(NonNullable<LookupResult['pronunciation']> & { revision: number }) | undefined>(inheritedLookup?.result?.pronunciation ? { ...inheritedLookup.result.pronunciation, revision: 0 } : undefined)
 const detailsVisible = ref(Boolean(props.word))
 const saving = ref(false)
 const dialog = ref<HTMLDialogElement>()
+const { showModal, close } = useModalDialog(dialog)
 const first = ref<HTMLInputElement>()
-const senseGroups = ref<InstanceType<typeof SenseGroups>>()
 const duplicate = computed(() => store.data.words.find(w => w.lemma === normalizeLemma(lemma.value) && w.id !== props.word?.id))
 const missingContent = computed(() => [!definition.value.trim() ? '英文解释' : '', !exampleText.value.trim() ? '英文例句' : '', ...extraSenses.value.flatMap((sense, index) => [!sense.definition.trim() ? `词义 ${index + 2} 英文解释` : '', !sense.exampleText.trim() ? `词义 ${index + 2} 英文例句` : ''])].filter(Boolean))
 const hasLegacyTranslations = computed(() => [currentSense(), ...extraSenses.value].some(sense => senseTextFields.some(field => isLegacyTranslation(sense, field))))
@@ -112,10 +118,12 @@ function cancelLookup() {
 function currentSense(): WordSense {
   return { id: primarySenseId.value, partOfSpeech: partOfSpeech.value, definition: definition.value, meaningZh: meaningZh.value,
     exampleText: exampleText.value, exampleTranslation: exampleTranslation.value, sources: { ...enrichment.value?.sources }, pronunciation: pronunciation.value,
+    ...(primaryChosen.value ? { isPrimary: true } : {}),
     ...(learningPriority.value ? { learningPriority: learningPriority.value } : {}) }
 }
 function applySense(sense: WordSense) {
   primarySenseId.value = sense.id
+  primaryChosen.value = sense.isPrimary === true
   partOfSpeech.value = sense.partOfSpeech
   learningPriority.value = sense.learningPriority
   for (const field of senseTextFields) fields[field].value = sense[field]
@@ -132,7 +140,6 @@ function applySense(sense: WordSense) {
     phonetic.value = sense.pronunciation.transcription
     enrichment.value.pronunciation = sense.pronunciation
   }
-  selectedId.value = sense.id
   detailsVisible.value = true
 }
 function editExtra(sense: WordSense, field: ContentField) {
@@ -206,6 +213,12 @@ function applyPronunciation(choice: PronunciationChoice) {
   detailsVisible.value = true
 }
 
+function selectPronunciationSource(source: PronunciationSource) {
+  pronunciationSource.value = source
+  pronunciationResult.value = undefined
+  dirty.add('phonetic')
+}
+
 function applyPhoneticReference(value: { transcription: string; credit: import('../domain/content').SourceCredit }) {
   const word = normalizeLemma(lemma.value)
   const audioOnly = pronunciation.value?.source === 'merriam-webster' && !pronunciation.value.transcription ? pronunciation.value : undefined
@@ -230,9 +243,50 @@ function applyEntry(entry: LookupEntry) {
   enrichment.value = next
   partOfSpeech.value = entry.partOfSpeech
   primarySenseId.value = entry.id
+  primaryChosen.value = false
   learningPriority.value = undefined
-  selectedId.value = entry.id
   detailsVisible.value = true
+}
+
+function applyLookupResult(result: LookupResult, word: string, requestedSource: PronunciationSource, requestedRevision: number) {
+  entries.value = result.entries
+  headwords.value = result.headwords ?? []
+  warnings.value = result.warnings
+  if (result.entries[0]) {
+    const oldSenses = [currentSense(), ...extraSenses.value]
+    const preferred = oldSenses.find(sense => sense.isPrimary)
+    const selected = preferred ? result.entries.find(entry => entry.id === preferred.id) : result.entries.find(e => e.meaningZh) ?? result.entries[0]
+    if (selected) {
+      applyEntry(selected)
+      learningPriority.value = oldSenses.find(sense => sense.id === selected.id)?.learningPriority
+      primaryChosen.value = preferred?.id === selected.id
+    } else if (preferred) {
+      // A dictionary refresh must not discard a chosen personal/older sense.
+      applySense(preferred)
+    }
+    const additions = result.entries.filter(entry => entry.id !== primarySenseId.value).map(senseFromEntry)
+    extraSenses.value = additions.map(sense => {
+      const existing = oldSenses.find(old => old.id === sense.id)
+      if (!existing) return sense
+      const next = { ...sense, sources: { ...sense.sources }, learningPriority: existing.learningPriority }
+      for (const field of senseTextFields) if (existing[field] && (existing.sources[field]?.modified || !existing.sources[field])) { next[field] = existing[field]; next.sources[field] = existing.sources[field] }
+      return next
+    })
+    // Primary personal fields have already merged through applyEntry. Do not
+    // retain its obsolete dictionary definition as a second copy of the sense.
+    for (const old of oldSenses.slice(1)) if (old.id !== primarySenseId.value && !extraSenses.value.some(sense => sense.id === old.id) && senseTextFields.some(field => old[field].trim() && (!old.sources[field] || old.sources[field]?.modified || old.sources[field]?.name === 'DeepSeek AI 生成'))) extraSenses.value.push(old)
+  }
+  else {
+    lookupError.value = result.warnings[0] ?? '暂未找到这个单词，可以检查拼写或手动填写。'
+  }
+  if (result.wordForms) enrichment.value = { lemma: word, entryId: `mw-forms:${word}`, sources: {}, ...enrichment.value, wordForms: result.wordForms }
+  if (result.frequency) enrichment.value = { lemma: word, entryId: `frequency:${word}`, sources: {}, ...enrichment.value, frequency: result.frequency }
+  if (!props.word && !manual.value && requestedSource === pronunciationSource.value && result.pronunciation) pronunciationResult.value = { ...result.pronunciation, revision: requestedRevision }
+}
+
+async function completeAfterLookup(requestId: number) {
+  const config = await loadAiConfig().catch(() => undefined)
+  if (requestId === generation && !headwords.value.length && config?.configured && editorSenses.value.some(needsAiAssistance)) void completeWithAi()
 }
 
 async function lookup() {
@@ -242,46 +296,24 @@ async function lookup() {
   if (!word || duplicate.value || saving.value) return
   if (!/^[a-z][a-z '\-’.]*$/.test(word) || word.length > 100) { lookupError.value = '请输入英文单词或短语。'; return }
   const requestId = generation
+  const requestedSource = pronunciationSource.value
+  const requestedRevision = phoneticRevision.value
+  pronunciationResult.value = undefined
   controller = new AbortController()
   loading.value = true
   lookupError.value = ''
   warnings.value = []
   try {
-    const result = await dictionary.lookup(word, controller.signal)
+    const result = await dictionary.lookup(word, controller.signal, requestedSource)
     if (requestId !== generation || normalizeLemma(lemma.value) !== word) return
-    entries.value = result.entries
-    headwords.value = result.headwords ?? []
-    warnings.value = result.warnings
-    if (result.entries[0]) {
-      const selected = result.entries.find(e => e.meaningZh) ?? result.entries[0]
-      const oldSenses = [currentSense(), ...extraSenses.value]
-      applyEntry(selected)
-      learningPriority.value = oldSenses.find(sense => sense.id === selected.id)?.learningPriority
-      const additions = result.entries.filter(entry => entry.id !== selected.id).map(senseFromEntry)
-      extraSenses.value = additions.map(sense => {
-        const existing = oldSenses.find(old => old.id === sense.id)
-        if (!existing) return sense
-        const next = { ...sense, sources: { ...sense.sources }, learningPriority: existing.learningPriority }
-        for (const field of senseTextFields) if (existing[field] && (existing.sources[field]?.modified || !existing.sources[field])) { next[field] = existing[field]; next.sources[field] = existing.sources[field] }
-        return next
-      })
-      // Primary personal fields have already merged through applyEntry. Do not
-      // retain its obsolete dictionary definition as a second copy of the sense.
-      for (const old of oldSenses.slice(1)) if (old.id !== selected.id && !extraSenses.value.some(sense => sense.id === old.id) && senseTextFields.some(field => old[field].trim() && (!old.sources[field] || old.sources[field]?.modified || old.sources[field]?.name === 'DeepSeek AI 生成'))) extraSenses.value.push(old)
-    }
-    else {
-      if (result.wordForms?.length) enrichment.value = { lemma: word, entryId: `mw-forms:${word}`, sources: {}, ...enrichment.value, wordForms: result.wordForms }
-      lookupError.value = result.warnings[0] ?? '暂未找到这个单词，可以检查拼写或手动填写。'
-    }
-    if (result.frequency) enrichment.value = { lemma: word, entryId: `frequency:${word}`, sources: {}, ...enrichment.value, frequency: result.frequency }
+    applyLookupResult(result, word, requestedSource, requestedRevision)
   } catch (e) {
     if (requestId !== generation) return
     lookupError.value = e instanceof Error && e.name !== 'TimeoutError' && e.name !== 'AbortError' ? e.message : '查词超时，请重试或手动填写。'
   } finally {
     if (requestId === generation) {
       loading.value = false
-      const config = await loadAiConfig().catch(() => undefined)
-      if (requestId === generation && !headwords.value.length && config?.configured && editorSenses.value.some(needsAiAssistance)) void completeWithAi()
+      await completeAfterLookup(requestId)
     }
   }
 }
@@ -296,17 +328,16 @@ async function lookupHeadword(word: string) {
   await lookup()
 }
 
-async function changeEntry(event: Event) {
-  const entry = entries.value.find(e => e.id === (event.target as HTMLSelectElement).value)
-  if (entry) {
-    const previous = currentSense()
-    const next = extraSenses.value.find(sense => sense.id === entry.id) ?? senseFromEntry(entry)
-    extraSenses.value = extraSenses.value.filter(sense => sense.id !== entry.id)
-    if (previous.id !== next.id) extraSenses.value.unshift(previous)
-    applySense(next)
-    await nextTick()
-    senseGroups.value?.reveal(next.id)
-  }
+function changeEntry(event: Event) {
+  const senses = editorSenses.value
+  const selected = senses.find(sense => sense.id === (event.target as HTMLSelectElement).value)
+  if (!selected) return
+  extraSenses.value = senses.filter(sense => sense.id !== selected.id).map(sense => {
+    const next = { ...sense }
+    delete next.isPrimary
+    return next
+  })
+  applySense({ ...selected, isPrimary: true })
 }
 
 function manualMode() {
@@ -321,14 +352,15 @@ watch(lemma, (value, oldValue) => {
   if (normalizeLemma(value) === normalizeLemma(oldValue)) return
   cancelLookup()
   entries.value = []
+  pronunciationResult.value = undefined
   headwords.value = []
-  selectedId.value = ''
   warnings.value = []
   lookupError.value = ''
   error.value = ''
   aiError.value = ''
   extraSenses.value = []
   primarySenseId.value = 'legacy'
+  primaryChosen.value = false
   learningPriority.value = undefined
   partOfSpeech.value = ''
   if (enrichment.value) {
@@ -342,13 +374,21 @@ watch(lemma, (value, oldValue) => {
 
 onMounted(async () => {
   previousFocus = document.activeElement as HTMLElement
-  dialog.value?.showModal()
+  showModal()
   await nextTick()
   first.value?.focus()
   void loadAiConfig().catch(() => undefined)
-  if (props.initialLemma && !props.word) void lookup()
+  if (inheritedLookup) {
+    detailsVisible.value = true
+    if (inheritedLookup.result) {
+      const word = normalizeLemma(lemma.value)
+      const result = { ...inheritedLookup.result, entries: inheritedLookup.result.entries.filter(entry => normalizeLemma(entry.lemma) === word) }
+      applyLookupResult(result, word, inheritedLookup.pronunciationSource, phoneticRevision.value)
+      void completeAfterLookup(generation)
+    } else lookupError.value = inheritedLookup.error ?? '查词失败，可重试或手动填写。'
+  } else if (props.initialLemma && !props.word) void lookup()
 })
-onBeforeUnmount(() => { cancelLookup(); dialog.value?.close(); previousFocus?.focus() })
+onBeforeUnmount(() => { cancelLookup(); close(); previousFocus?.focus({ preventScroll: true }) })
 
 async function save(allowIncomplete = false) {
   if (saving.value || loading.value || pronunciationLoading.value || aiBusy.value) return
@@ -385,7 +425,7 @@ async function save(allowIncomplete = false) {
         <WordFrequency :lemma="normalizeLemma(lemma)" :enrichment="enrichment" />
         <HeadwordSuggestions :headwords="headwords" :disabled="loading || pronunciationLoading || saving" @select="lookupHeadword" />
         <div class="editor-pronunciation" :class="{ 'editor-field-grid': detailsVisible }">
-          <PronunciationPicker :lemma="lemma" :current="pronunciation" :revision="phoneticRevision" :automatic="!word && !manual && (entries.length > 0 || !!enrichment?.wordForms?.length || enrichment?.sources.definition?.name === 'DeepSeek AI 生成')" :allow-automatic-reference="!word && phoneticRevision === 0" :ai-reference="enrichment?.sources.phonetic?.name === 'DeepSeek AI 生成'" @apply="applyPronunciation" @reference="applyPhoneticReference" @busy="pronunciationLoading = $event" @headword="lookupHeadword" />
+          <PronunciationPicker :lemma="lemma" :current="pronunciation" :revision="phoneticRevision" :result="pronunciationResult" :automatic="!word && !manual && !headwords.length && (entries.length > 0 || !!pronunciationResult || !!enrichment?.wordForms?.length || enrichment?.sources.definition?.name === 'DeepSeek AI 生成')" :allow-automatic-reference="!word && phoneticRevision === 0" :ai-reference="enrichment?.sources.phonetic?.name === 'DeepSeek AI 生成'" @source="selectPronunciationSource" @apply="applyPronunciation" @reference="applyPhoneticReference" @busy="pronunciationLoading = $event" @headword="lookupHeadword" />
           <div v-if="detailsVisible" class="editor-pronunciation-value">
             <label>发音标注 <span class="optional">{{ phoneticSourceLabel }}</span><input v-model="phonetic" maxlength="200" placeholder="有可用音标时自动填入" @input="edited('phonetic')" /><ContentCredit :credit="enrichment?.sources.phonetic" /></label>
             <AudioButton v-if="enrichment" :text="normalizeLemma(lemma)" :pronunciation="pronunciation" label="试听发音" />
@@ -401,9 +441,9 @@ async function save(allowIncomplete = false) {
         </div>
         <p v-if="aiError" role="alert" class="error-text">{{ aiError }}</p>
         <div v-if="lookupError" role="alert" class="lookup-message"><span>{{ lookupError }}</span><button type="button" class="text-link" :disabled="loading" @click="lookup">重新查询</button><button type="button" class="text-link" @click="manualMode">手动填写</button></div>
-        <label v-if="entries.length > 1" class="lookup-choice">选择词性 / 词义<select :value="selectedId" @change="changeEntry"><option v-for="entry in entries" :key="entry.id" :value="entry.id">{{ entry.partOfSpeech }} · {{ entry.definition }}</option></select></label>
+        <label v-if="editorSenses.length > 1" class="lookup-choice">主要复习词义<select :value="primarySenseId" :disabled="loading || saving" @change="changeEntry"><option v-for="sense in editorSenses" :key="sense.id" :value="sense.id">{{ sense.partOfSpeech }} · {{ sense.definition || sense.meaningZh || '待填写释义' }}</option></select></label>
         <template v-if="detailsVisible">
-          <SenseGroups ref="senseGroups" :senses="editorSenses" v-slot="{ sense, index }">
+          <SenseGroups :senses="editorSenses" v-slot="{ sense, index }">
           <section v-if="index === 0" class="editor-sense" aria-labelledby="editor-primary-sense">
             <h3 id="editor-primary-sense">词义 1</h3>
             <div class="editor-field-grid">

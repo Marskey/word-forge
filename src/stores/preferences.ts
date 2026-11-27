@@ -1,10 +1,11 @@
 import { ref } from 'vue'
+import { defaultAudioLeadInMs, normalizeAudioLeadInMs } from '../domain/audio-playback'
 
 export type PronunciationSource = 'wiktionary' | 'merriam-webster'
 export type AudioMode = 'prefer-recording' | 'recording-only' | 'tts'
-export interface Preferences { pronunciationSource: PronunciationSource; audioMode: AudioMode; showEnglishDefinitions: boolean; showExampleTranslations: boolean }
+export interface Preferences { pronunciationSource: PronunciationSource; audioMode: AudioMode; audioLeadInMs: number; showExampleTranslations: boolean }
 const key = 'wordforge-preferences-v1'
-const defaults: Preferences = { pronunciationSource: 'wiktionary', audioMode: 'prefer-recording', showEnglishDefinitions: false, showExampleTranslations: false }
+const defaults: Preferences = { pronunciationSource: 'wiktionary', audioMode: 'prefer-recording', audioLeadInMs: defaultAudioLeadInMs, showExampleTranslations: false }
 
 function load(): Preferences {
   if (typeof window === 'undefined') return { ...defaults }
@@ -13,9 +14,8 @@ function load(): Preferences {
     return {
       pronunciationSource: raw.pronunciationSource === 'merriam-webster' ? raw.pronunciationSource : defaults.pronunciationSource,
       audioMode: raw.audioMode === 'recording-only' || raw.audioMode === 'tts' ? raw.audioMode : defaults.audioMode,
-      // Previous Chinese-visibility preferences no longer hide the primary
-      // meaning. Preserve audio/translation choices and default English closed.
-      showEnglishDefinitions: raw.showEnglishDefinitions === true,
+      audioLeadInMs: normalizeAudioLeadInMs(raw.audioLeadInMs),
+      // Legacy definition-visibility preferences no longer hide either language.
       showExampleTranslations: raw.showExampleTranslations === true,
     }
   } catch { return { ...defaults } }
@@ -23,7 +23,7 @@ function load(): Preferences {
 
 export const preferences = ref(load())
 export function savePreferences(value: Preferences): boolean {
-  preferences.value = { ...value }
-  try { localStorage.setItem(key, JSON.stringify(value)); return true }
+  preferences.value = { ...value, audioLeadInMs: normalizeAudioLeadInMs(value.audioLeadInMs) }
+  try { localStorage.setItem(key, JSON.stringify(preferences.value)); return true }
   catch { return false }
 }

@@ -15,7 +15,7 @@ function destination() {
 watch(() => account.recovering, value => { if (value) mode.value = 'reset' })
 watch([() => account.ready, () => route.query.code], ([ready, code]) => {
   if (!ready || !code) return
-  // Auth initializes while Vue Router resolves this lazy route. Synchronize
+  // Auth initializes while Vue Router resolves this route. Synchronize
   // the router as well as history so it cannot restore the consumed code.
   const query = { ...route.query }; delete query.code; delete query.sb_flow_id
   if (!account.user && !account.error) account.error = '邮件链接无法验证，请在发起操作的浏览器重新申请。'

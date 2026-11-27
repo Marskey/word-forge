@@ -33,7 +33,7 @@ describe('mixed review without same-word answer cues', () => {
     const plan = buildStudyQueue(structuredClone(data), new Date(time(9.999)))
     expect(plan.cards).toEqual([])
     expect(plan.coolingCount).toBe(2)
-    expect(plan.nextUnlockAt).toBe(time(10))
+    expect(plan.nextAvailableAt).toBe(time(10))
     expect(buildStudyQueue(data, new Date(time(10))).cards.map(card => card.cardType)).toEqual(['spelling'])
   })
   it('does not delay the same failed card beyond its FSRS learning step', () => {
@@ -44,6 +44,30 @@ describe('mixed review without same-word answer cues', () => {
     failed.stage = 'learning'
     expect(buildStudyQueue(data, new Date(time(0.5))).cards).toEqual([])
     expect(buildStudyQueue(data, new Date(time(1))).cards.map(card => card.id)).toEqual([failed.id])
+  })
+  it('prioritizes overdue learning and relearning over older untrained siblings', () => {
+    for (const stage of ['learning', 'relearning'] as const) {
+      const data = snapshot('meditate')
+      const failed = data.cards.find(card => card.cardType === 'spelling')!
+      Object.assign(failed, { stage, lastReviewAt: time(0), dueAt: time(1) })
+      expect(buildStudyQueue(data, new Date(time(15))).cards.map(card => card.id)).toEqual([failed.id])
+    }
+  })
+  it('reports the earliest learning step instead of the later sibling unlock', () => {
+    const data = snapshot('meditate')
+    Object.assign(data.cards.find(card => card.cardType === 'spelling')!, { stage: 'learning', lastReviewAt: time(0), dueAt: time(1) })
+    const plan = buildStudyQueue(data, now)
+    expect(plan.cards).toHaveLength(0)
+    expect(plan.nextAvailableAt).toBe(time(1))
+  })
+  it('reports future availability in mixed and ability modes, respecting both due time and spacing', () => {
+    const data = snapshot('meditate')
+    data.cards.forEach(card => { card.dueAt = time(20) })
+    data.cards[0]!.lastReviewAt = time(0)
+    expect(buildStudyQueue(data, now).nextAvailableAt).toBe(time(20))
+    expect(buildStudyQueue(data, now, 'spelling').nextAvailableAt).toBe(time(20))
+    data.words[0]!.archivedAt = time(0)
+    expect(buildStudyQueue(data, now).nextAvailableAt).toBeNull()
   })
   it('leaves explicit ability practice available and never changes FSRS or review events', () => {
     const data = snapshot('meditate')
@@ -65,6 +89,6 @@ describe('mixed review without same-word answer cues', () => {
     const plan = buildStudyQueue(data, now)
     expect(plan.cards.map(card => card.wordId)).toEqual(['dedicate'])
     expect(plan.coolingCount).toBe(2)
-    expect(plan.nextUnlockAt).toBe(time(8))
+    expect(plan.nextAvailableAt).toBe(time(8))
   })
 })

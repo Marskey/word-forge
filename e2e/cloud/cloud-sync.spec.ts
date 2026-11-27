@@ -155,6 +155,22 @@ test('a lost review response can be retried without duplicating an event or sche
   expect(cloud.state('one@example.com').cards.find(c => c.card_type === 'spelling')?.version).toBe(1)
 })
 
+test('finishing a review only waits for the rating to be saved', async ({ page }) => {
+  const cloud = cloudFixture(); await cloud.install(page); await login(page); await addWord(page); await spellingAnswer(page)
+  let releaseSnapshot = () => {}
+  const pendingSnapshot = new Promise<void>(resolve => { releaseSnapshot = resolve })
+  await page.route('**/rest/v1/rpc/wordforge_snapshot', async route => {
+    if (route.request().method() === 'POST') await pendingSnapshot
+    await route.fallback()
+  })
+  try {
+    await page.getByRole('button', { name: /Good/ }).click()
+    await expect(page.getByText('已保存 1 次复习')).toBeVisible()
+    await expect(page.locator('.nav-count')).toHaveCount(0)
+    expect(cloud.state('one@example.com').events).toHaveLength(1)
+  } finally { releaseSnapshot() }
+})
+
 test('logging out and changing accounts never shows or uploads the previous account library', async ({ page }) => {
   const cloud = cloudFixture(); await cloud.install(page); await login(page); await addWord(page)
   await page.goto('/settings'); await page.getByRole('button', { name: '退出登录' }).click()

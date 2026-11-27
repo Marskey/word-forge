@@ -1,5 +1,8 @@
+import { prepareRecordingPlayback } from './recording-playback'
+import { defaultAudioLeadInMs } from '../domain/audio-playback'
+
 // Unlock one native media element in the click, then replace its source with
-// the fetched MP3. Safari grants playback permission to the element itself.
+// the prepared recording. Safari grants permission to the element itself.
 const activationClip = 'data:audio/wav;base64,UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 export class BufferedAudioPlayer {
@@ -9,7 +12,7 @@ export class BufferedAudioPlayer {
     return typeof globalThis.Audio !== 'undefined'
   }
 
-  play(load: () => Promise<ArrayBuffer>, rate: number, signal: AbortSignal, onStarted: () => void): Promise<void> {
+  play(load: () => Promise<ArrayBuffer>, rate: number, signal: AbortSignal, onStarted: (playback: Blob) => void, leadInMs = defaultAudioLeadInMs): Promise<void> {
     return new Promise((resolve, reject) => {
       let element: HTMLAudioElement | undefined
       let objectUrl: string | undefined
@@ -52,13 +55,15 @@ export class BufferedAudioPlayer {
           if (finished) return
           await activated
           if (finished) return
-          objectUrl = URL.createObjectURL(new Blob([data], { type: 'audio/mpeg' }))
+          const playback = await prepareRecordingPlayback(data, leadInMs)
+          if (finished) return
+          objectUrl = URL.createObjectURL(playback)
           recording = true
           player.src = objectUrl
           player.playbackRate = Math.min(1.5, Math.max(0.5, rate))
           timer = setTimeout(() => finish(new Error('真人录音播放超时。')), 20000)
           await player.play()
-          if (!finished) onStarted()
+          if (!finished) onStarted(playback)
         })().catch(finish)
       } catch (error) { finish(error) }
     })

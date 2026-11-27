@@ -48,12 +48,22 @@ describe('distinct learned vocabulary and stable recall', () => {
     data.words = []
     expect(vocabularyStats(data, now)).toMatchObject({ learned: 0, mastered: 0, familyCount: 0 })
   })
-  it('requires meaning and spelling independently while listening remains a separate capability', () => {
+  it('requires meaning and spelling independently while listening remains optional', () => {
     const data = mastered()
     data.cards = data.cards.filter(card => card.cardType !== 'listening')
     expect(vocabularyStats(data, now)).toMatchObject({ mastered: 1, byAbility: { recognition: 1, spelling: 1, listening: 0 } })
     data.cards = data.cards.filter(card => card.cardType !== 'spelling')
     expect(vocabularyStats(data, now)).toMatchObject({ mastered: 0, byAbility: { recognition: 1, spelling: 0, listening: 0 } })
+    data.cards = []
+    expect(vocabularyStats(data, now).mastered).toBe(0)
+  })
+  it('keeps listening failures independent from combined meaning and spelling mastery', () => {
+    const data = mastered()
+    for (const card of data.cards.filter(card => card.cardType === 'listening')) {
+      data.events.push(event(card, 4, 1))
+      Object.assign(card, { stage: 'relearning', lastReviewAt: at(4), dueAt: at(4.01) })
+    }
+    expect(vocabularyStats(data, now)).toMatchObject({ mastered: 1, byAbility: { recognition: 1, spelling: 1, listening: 0 } })
   })
   it('rejects one Easy or repeated same-day Easy ratings despite a long scheduled interval', () => {
     const data = mastered()
@@ -84,25 +94,26 @@ describe('distinct learned vocabulary and stable recall', () => {
     data.events = data.events.filter(value => value.cardId !== spelling.id)
     const first = event(spelling, 1)
     data.events.push(first, { ...first }, { ...first, reviewedAt: at(2) }, event(spelling, 3), event(spelling, 11), { ...event(spelling, 2), mode: 'listening' }, { ...event(spelling, 2), id: 'invalid', reviewedAt: 'invalid' })
-    expect(vocabularyStats(data, now).mastered).toBe(0)
+    expect(vocabularyStats(data, now).byAbility.spelling).toBe(0)
     data.events.push(event(spelling, 2))
-    expect(vocabularyStats(data, now).mastered).toBe(1)
+    expect(vocabularyStats(data, now).byAbility.spelling).toBe(1)
     data.events.find(value => value.cardId === spelling.id && value.reviewedAt === at(3))!.isCorrect = false
+    expect(vocabularyStats(data, now).byAbility.spelling).toBe(0)
     expect(vocabularyStats(data, now).mastered).toBe(0)
   })
-  it('requires the current review stage, a 21-day interval and a matching latest event', () => {
+  it.each(['recognition', 'spelling'] as const)('requires %s to have the current review stage, a 21-day interval and a matching latest event', type => {
     const data = mastered()
-    const spelling = data.cards.find(card => card.cardType === 'spelling')!
-    spelling.dueAt = at(23.999)
+    const meaning = data.cards.find(card => card.cardType === type)!
+    meaning.dueAt = at(23.999)
     expect(vocabularyStats(data, now).mastered).toBe(0)
-    spelling.dueAt = at(24)
+    meaning.dueAt = at(24)
     expect(vocabularyStats(data, now).mastered).toBe(1)
-    spelling.stage = 'relearning'
+    meaning.stage = 'relearning'
     expect(vocabularyStats(data, now).mastered).toBe(0)
-    spelling.stage = 'review'
-    spelling.lastReviewAt = at(4)
+    meaning.stage = 'review'
+    meaning.lastReviewAt = at(4)
     expect(vocabularyStats(data, now).mastered).toBe(0)
-    spelling.dueAt = 'invalid'
+    meaning.dueAt = 'invalid'
     expect(vocabularyStats(data, now).mastered).toBe(0)
   })
   it('counts legacy review totals as learned but never invents mastery without spaced event evidence', () => {

@@ -23,7 +23,7 @@ test('all returned senses, including a later noun, remain editable and survive s
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('英文单词').fill('flat')
   await dialog.getByLabel('英文单词').press('Enter')
-  await expect(dialog.getByLabel('选择词性 / 词义').getByRole('option')).toHaveCount(15)
+  await expect(dialog.getByLabel('主要复习词义').getByRole('option')).toHaveCount(15)
   await expect(dialog.getByRole('option', { name: 'noun · An apartment.' })).toHaveCount(1)
   await expect(dialog.getByLabel('词义 15 词性', { exact: true })).toHaveValue('noun')
   await dialog.getByRole('button', { name: '添加另一个词义' }).click()

@@ -6,13 +6,13 @@ import { validateWordFrequency } from '../domain/word-frequency'
 export type { DictionaryPronunciation, LookupEntry, LookupResult } from '../domain/content'
 
 export interface DictionaryProvider {
-  lookup(word: string, signal?: AbortSignal): Promise<LookupResult>
+  lookup(word: string, signal?: AbortSignal, pronunciationSource?: PronunciationSource): Promise<LookupResult>
 }
 
 export class OnlineDictionaryProvider implements DictionaryProvider {
-  async lookup(word: string, signal?: AbortSignal): Promise<LookupResult> {
+  async lookup(word: string, signal?: AbortSignal, pronunciationSource: PronunciationSource = 'wiktionary'): Promise<LookupResult> {
     const timeout = AbortSignal.timeout(25000)
-    const response = await accountFetch(`/api/dictionary?word=${encodeURIComponent(normalizeLemma(word))}`, {
+    const response = await accountFetch(`/api/dictionary?${new URLSearchParams({ word: normalizeLemma(word), pronunciationSource })}`, {
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       headers: { Accept: 'application/json' },
       cache: 'no-store',
@@ -22,6 +22,7 @@ export class OnlineDictionaryProvider implements DictionaryProvider {
     if (!response.ok) throw new Error(result.error || '查词失败，请重试或手动填写。')
     if (!Array.isArray(result.entries) || !Array.isArray(result.warnings)) throw new Error('词典返回格式异常，请重试。')
     if (result.headwords !== undefined && !Array.isArray(result.headwords)) throw new Error('词典返回格式异常，请重试。')
+    if (result.pronunciation !== undefined && (result.pronunciation.source !== pronunciationSource || !Array.isArray(result.pronunciation.choices) || !Array.isArray(result.pronunciation.warnings))) throw new Error('发音来源返回格式异常，请重试。')
     if (result.frequency !== undefined) result.frequency = validateWordFrequency(result.frequency)
     return result
   }

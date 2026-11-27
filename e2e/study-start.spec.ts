@@ -31,7 +31,7 @@ async function setup(page: Page) {
     return word.id as string
   })
   await page.reload()
-  await expect(page.getByRole('link', { name: '开始今日复习', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: '开始复习', exact: true })).toBeVisible()
   return id
 }
 async function hold(page: Page, fail = false) {
@@ -52,7 +52,7 @@ test('home review never shows the training selector while its fresh cloud snapsh
   await setup(page)
   await hold(page)
   try {
-    const start = page.getByRole('link', { name: '开始今日复习', exact: true })
+    const start = page.getByRole('link', { name: '开始复习', exact: true })
     if (testInfo.project.name === 'mobile') await start.tap()
     else await start.click()
     await expect(page).toHaveURL(/\/study\?start=all$/)
@@ -70,7 +70,7 @@ test('a failed auto-start returns to the selector and can be retried', async ({ 
   await setup(page)
   await hold(page, true)
   try {
-    await page.getByRole('link', { name: '开始今日复习', exact: true }).click()
+    await page.getByRole('link', { name: '开始复习', exact: true }).click()
     await waitForSync(page)
     await release(page)
     await expect(page.getByRole('alert')).toHaveText('测试同步失败，请重试。')
@@ -85,7 +85,7 @@ test('an empty refreshed queue exits preparation and a direct study visit still 
   const id = await setup(page)
   await hold(page)
   try {
-    await page.getByRole('link', { name: '开始今日复习', exact: true }).click()
+    await page.getByRole('link', { name: '开始复习', exact: true }).click()
     await waitForSync(page)
     await page.evaluate(async id => {
       const path = '/src/adapters/database.ts'

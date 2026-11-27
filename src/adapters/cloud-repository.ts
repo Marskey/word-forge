@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cardTypes, type ReviewEvent, type ReviewInput, type Snapshot, type StudyCard, type Word, type WordDraft } from '../domain/models'
-import type { LibraryRepository } from '../domain/repository'
+import type { LibraryRepository, ReviewCard } from '../domain/repository'
 import { isSpellingCorrect, validateWord } from '../domain/learning'
 import { validateSnapshot } from '../domain/import-data'
 import { createSchedule, schedulerAdapter, schedulerVersion, validateImportedSchedule } from './scheduler'
@@ -56,6 +56,7 @@ export function fromCloudSnapshot(value: unknown): Snapshot {
 export function cloudMessage(error: { code?: string; message?: string }): string {
   const message = error.message ?? ''
   if (/invalid_review_time/.test(message)) return '复习时间与云端不一致，请校准设备时间后重新开始。'
+  if (/objective_answer_mismatch/.test(message)) return '复习答案或评级不一致。'
   if (/card_not_available|word_not_available|word_archived/.test(message)) return '此单词已归档或删除，请刷新词库后重试。'
   if (error.code === '40001' || /version_conflict|word_changed/.test(message)) return '此记录已在另一设备修改，请刷新后重试。本次没有覆盖云端进度。'
   if (error.code === '23505') return '单词或复习记录已存在，请刷新词库后查看。'
@@ -104,15 +105,20 @@ export class CloudRepository implements LibraryRepository {
   }
   async archiveWord(id: string, archived: boolean): Promise<void> { await this.rpc('wordforge_archive_word', { p_id: id, p_archived: archived }) }
   async deleteWord(id: string): Promise<void> { await this.rpc('wordforge_delete_word', { p_id: id }) }
-  async review(input: ReviewInput): Promise<ReviewEvent> {
-    const snapshot = await this.snapshot()
-    const existing = snapshot.events.find(e => e.id === input.id)
-    if (existing) {
-      if (existing.cardId !== input.cardId || existing.rating !== input.rating || existing.reviewedAt !== input.reviewedAt || existing.answerText !== input.answerText || existing.isCorrect !== input.isCorrect || existing.responseMs !== input.responseMs) throw new Error('复习记录 ID 已存在，且内容不同。')
-      return existing
+  async review(input: ReviewInput, item?: ReviewCard): Promise<ReviewEvent> {
+    if (!item) {
+      const snapshot = await this.snapshot()
+      const existing = snapshot.events.find(e => e.id === input.id)
+      if (existing) {
+        if (existing.cardId !== input.cardId || existing.rating !== input.rating || existing.reviewedAt !== input.reviewedAt || existing.answerText !== input.answerText || existing.isCorrect !== input.isCorrect || existing.responseMs !== input.responseMs) throw new Error('复习记录 ID 已存在，且内容不同。')
+        return existing
+      }
+      const card = snapshot.cards.find(c => c.id === input.cardId)
+      const word = snapshot.words.find(w => w.id === card?.wordId)
+      if (card && word) item = { card, word }
     }
-    const card = snapshot.cards.find(c => c.id === input.cardId), word = snapshot.words.find(w => w.id === card?.wordId)
-    if (!card || !word || word.archivedAt) throw new Error('此卡片已归档或删除，请重新开始复习。')
+    if (!item || item.card.id !== input.cardId || item.card.wordId !== item.word.id || item.word.archivedAt) throw new Error('此卡片已归档或删除，请重新开始复习。')
+    const { card, word } = item
     if (card.version !== input.expectedVersion) throw new Error(cloudMessage({ code: '40001' }))
     if (![1, 2, 3, 4].includes(input.rating) || !Number.isFinite(input.responseMs) || input.responseMs < 0 ||
       !Number.isFinite(Date.parse(input.reviewedAt)) || (card.lastReviewAt && Date.parse(input.reviewedAt) < Date.parse(card.lastReviewAt))) throw new Error('复习评级或时间无效。')

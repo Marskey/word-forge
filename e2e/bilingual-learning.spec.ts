@@ -31,10 +31,10 @@ async function stubCapabilities(page: Page, configured: boolean) {
   await page.route('**/api/learning-content?capabilities=1', route => route.fulfill({ json: { configured, model: 'test-deepseek', promptVersion: 'test-v1' } }))
 }
 
-test('spelling shows all Chinese senses, expands English independently and puts word audio above answer senses', async ({ page }) => {
+test('spelling shows Chinese and English senses directly, masks the answer and puts word audio above answer senses', async ({ page }) => {
   await stubCapabilities(page, false)
-  // Spelling hints keep English closed even when full-content English is enabled.
-  await page.addInitScript(() => localStorage.setItem('wordforge-preferences-v1', JSON.stringify({ showEnglishDefinitions: true })))
+  // An old preference must not fold definitions back up.
+  await page.addInitScript(() => localStorage.setItem('wordforge-preferences-v1', JSON.stringify({ showEnglishDefinitions: false })))
   const result = fixture()
   result.entries[1]!.definition = 'Used for one particular purpose; a DEDICATED resource.'
   const dialog = await openEditor(page, result)
@@ -44,18 +44,15 @@ test('spelling shows all Chinese senses, expands English independently and puts 
   await page.getByRole('button', { name: '开始练习' }).click()
   const first = page.getByRole('region', { name: '出题词义 1', exact: true })
   const second = page.getByRole('region', { name: '出题词义 2', exact: true })
-  await expect(first.getByText(senses[0]!.definition, { exact: true })).toHaveCount(0)
+  await expect(first.getByText(senses[0]!.definition, { exact: true })).toBeVisible()
   await expect(first.getByRole('heading')).toHaveText('敬业的；专注的')
   await expect(second.getByRole('heading')).toHaveText('专用的')
   await expect(first.getByText('adjective', { exact: true })).toBeVisible()
   await expect(page.getByText(senses[0]!.exampleText, { exact: true })).toHaveCount(0)
   expect(await page.locator('.review-card').innerText()).not.toMatch(/dedicated/i)
-  await second.getByRole('button', { name: '展开简单英文释义' }).click()
   await expect(second.getByText('Used for one particular purpose; a ____ resource.', { exact: true })).toBeVisible()
-  await expect(first.getByRole('button', { name: '展开简单英文释义' })).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByRole('button', { name: /^(展开|收起)简单英文释义$/ })).toHaveCount(0)
   expect(await page.locator('.review-card').innerText()).not.toMatch(/dedicated/i)
-  await second.getByRole('button', { name: '收起简单英文释义' }).click()
-  await expect(second.getByText('Used for one particular purpose; a ____ resource.', { exact: true })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByLabel('英文拼写', { exact: true }).fill('dedicated')
   await page.getByRole('button', { name: '检查拼写' }).click()
@@ -72,7 +69,7 @@ test('spelling shows all Chinese senses, expands English independently and puts 
   await expect(page.getByText('已保存 1 次复习')).toBeVisible()
 })
 
-test('legacy spelling shows Chinese without requiring English and resets English expansion for the next word', async ({ page }) => {
+test('legacy spelling shows available English immediately for each word and accepts missing definitions', async ({ page }) => {
   await stubCapabilities(page, false)
   await page.goto('/words')
   for (const [lemma, meaning, definition] of [['meditate', '冥想；沉思', 'To think quietly and deeply.'], ['dedicate', '致力于', 'To give your time to something.'], ['ceremony', '仪式', '']]) {
@@ -88,13 +85,10 @@ test('legacy spelling shows Chinese without requiring English and resets English
   await page.goto('/study?mode=spelling')
   await page.getByRole('button', { name: '开始练习' }).click()
   await expect(page.getByRole('heading', { name: '冥想；沉思', exact: true })).toBeVisible()
-  await expect(page.getByText('To think quietly and deeply.', { exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: '展开简单英文释义' }).click()
   await expect(page.getByText('To think quietly and deeply.', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '跳过此卡片 →' }).click()
   await expect(page.getByRole('heading', { name: '致力于', exact: true })).toBeVisible()
-  await expect(page.getByText('To give your time to something.', { exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '展开简单英文释义' })).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByText('To give your time to something.', { exact: true })).toBeVisible()
   await page.getByLabel('英文拼写', { exact: true }).fill('dedicate')
   await page.getByRole('button', { name: '检查拼写' }).click()
   await expect(page.getByText('拼写正确，做得好！')).toBeVisible()
@@ -103,12 +97,11 @@ test('legacy spelling shows Chinese without requiring English and resets English
   await expect(page.getByRole('button', { name: '展开简单英文释义' })).toHaveCount(0)
 })
 
-test('Chinese-first details, separate English expansion, saved preferences, sentence reading and history survive edits', async ({ page }) => {
+test('bilingual details, saved translation preferences, sentence reading and history survive edits', async ({ page }) => {
   await stubCapabilities(page, false)
   await page.addInitScript(() => {
-    // Old Chinese-hidden settings cannot hide the new primary meaning; audio
-    // and translation settings remain compatible when English preference is new.
-    if (!localStorage.getItem('wordforge-preferences-v1')) localStorage.setItem('wordforge-preferences-v1', JSON.stringify({ showChineseDefinitions: false, audioMode: 'tts' }))
+    // Legacy hidden-definition settings are ignored; audio preferences survive.
+    if (!localStorage.getItem('wordforge-preferences-v1')) localStorage.setItem('wordforge-preferences-v1', JSON.stringify({ showChineseDefinitions: false, showEnglishDefinitions: false, audioMode: 'tts' }))
     const spoken: { text: string; lang: string }[] = []
     Reflect.set(window, '__sentences', spoken)
     Object.defineProperty(window, 'speechSynthesis', { value: {
@@ -123,18 +116,14 @@ test('Chinese-first details, separate English expansion, saved preferences, sent
   await openDetail(page)
   const first = page.getByRole('region', { name: '词义 1', exact: true })
   const second = page.getByRole('region', { name: '词义 2', exact: true })
-  await expect(first.getByText(senses[0]!.definition, { exact: true })).toHaveCount(0)
-  await expect(second.getByText(senses[1]!.definition, { exact: true })).toHaveCount(0)
+  await expect(first.getByText(senses[0]!.definition, { exact: true })).toBeVisible()
+  await expect(second.getByText(senses[1]!.definition, { exact: true })).toBeVisible()
   await expect(second.getByText(senses[1]!.exampleText, { exact: true })).toBeVisible()
   await expect(first.getByRole('heading', { name: '敬业的；专注的', exact: true })).toBeVisible()
   await expect(page.getByText(senses[1]!.exampleTranslation, { exact: true })).toHaveCount(0)
   await expect(second.getByRole('heading', { name: '专用的', exact: true })).toBeVisible()
-  await second.getByRole('button', { name: '展开简单英文释义' }).click()
-  await expect(second.getByText(senses[1]!.definition, { exact: true })).toBeVisible()
-  await expect(first.getByRole('button', { name: '展开简单英文释义' })).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByRole('button', { name: /^(展开|收起)简单英文释义$/ })).toHaveCount(0)
   expect(await second.evaluate(sense => Boolean(sense.querySelector('.detail-meaning')!.compareDocumentPosition(sense.querySelector('.detail-block')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true)
-  await second.getByRole('button', { name: '收起简单英文释义' }).click()
-  await expect(second.getByText(senses[1]!.definition, { exact: true })).toHaveCount(0)
   expect(await page.evaluate(() => Reflect.get(window, '__sentences'))).toEqual([])
   await second.getByRole('button', { name: '朗读英文例句' }).click()
   await expect(second.getByRole('button', { name: '朗读英文例句' })).toBeEnabled()
@@ -143,10 +132,9 @@ test('Chinese-first details, separate English expansion, saved preferences, sent
 
   await page.goto('/settings')
   await expect(page.getByLabel('发音播放策略')).toHaveValue('tts')
-  await page.getByLabel('默认展开简单英文释义', { exact: true }).check()
+  await expect(page.getByLabel('默认展开简单英文释义', { exact: true })).toHaveCount(0)
   await page.getByLabel('显示例句中文翻译', { exact: true }).check()
   await page.reload()
-  await expect(page.getByLabel('默认展开简单英文释义', { exact: true })).toBeChecked()
   await expect(page.getByLabel('显示例句中文翻译', { exact: true })).toBeChecked()
   await page.goto('/study?mode=spelling')
   await page.getByRole('button', { name: '开始练习' }).click()

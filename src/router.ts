@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from './views/HomeView.vue'
 import WordsView from './views/WordsView.vue'
+import AccountView from './views/AccountView.vue'
 import { useAccount } from './stores/account'
 import { useLibraryNavigation } from './stores/library-navigation'
 
@@ -11,8 +12,9 @@ export const router = createRouter({
     { path: '/words', component: WordsView, meta: { title: '我的词库' } },
     { path: '/words/:id', component: () => import('./views/WordDetailView.vue'), meta: { title: '单词详情' } },
     { path: '/study', component: () => import('./views/StudyView.vue'), meta: { title: '专注复习' } },
+    { path: '/discover', component: () => import('./views/DiscoverView.vue'), meta: { title: '发现单词' } },
     { path: '/settings', component: () => import('./views/SettingsView.vue'), meta: { title: '数据与设置' } },
-    { path: '/account', component: () => import('./views/AccountView.vue'), meta: { title: '账号' } },
+    { path: '/account', component: AccountView, meta: { title: '账号' } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
   scrollBehavior: (to, _from, savedPosition) => {

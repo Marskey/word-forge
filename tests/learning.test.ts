@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { dueCards, isSpellingCorrect, normalizeLemma, recentDays, studyStats, validateWord } from '../src/domain/learning'
+import { spellingDiff } from '../src/domain/spelling-diff'
 import type { ReviewEvent, Snapshot, WordDraft } from '../src/domain/models'
 
 const draft: WordDraft = { lemma: 'meditate', meaningZh: '冥想；沉思', definition: '', phonetic: '', exampleText: '', exampleTranslation: '', tags: [] }
@@ -10,6 +11,22 @@ describe('exact spelling', () => {
   it('normalizes library duplicates without weakening answer checking', () => {
     expect(normalizeLemma('  Game   Server ')).toBe('game server')
     expect(isSpellingCorrect('game  server', 'game server')).toBe(false)
+  })
+})
+
+describe('spelling feedback', () => {
+  it.each([
+    ['  MEDIAtate ', 'meditate', { kind: 'extra', answer: 'A', expected: '' }],
+    ['medtate', 'meditate', { kind: 'missing', answer: '', expected: 'i' }],
+    ['meditate', 'meditated', { kind: 'missing', answer: '', expected: 'd' }],
+    ['meditaet', 'meditate', { kind: 'replace', answer: 'et', expected: 'te' }],
+    ['medotate', 'meditate', { kind: 'replace', answer: 'o', expected: 'i' }],
+    ['game  server', 'game server', { kind: 'extra', answer: ' ', expected: '' }],
+  ] as const)('isolates the difference between %s and %s', (answer, lemma, difference) => {
+    const parts = spellingDiff(answer, lemma)
+    expect(parts.filter(part => part.kind !== 'match')).toEqual([difference])
+    expect(parts.map(part => part.answer).join('')).toBe(answer.trim())
+    expect(parts.map(part => part.expected).join('')).toBe(lemma)
   })
 })
 

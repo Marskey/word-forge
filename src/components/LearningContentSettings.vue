@@ -17,8 +17,8 @@ async function refresh() {
   catch (e) { config.value = undefined; error.value = e instanceof Error ? e.message : '配置读取失败。' }
   finally { loading.value = false }
 }
-function set(field: 'showEnglishDefinitions' | 'showExampleTranslations', event: Event) {
-  const success = savePreferences({ ...preferences.value, [field]: (event.target as HTMLInputElement).checked })
+function setTranslations(event: Event) {
+  const success = savePreferences({ ...preferences.value, showExampleTranslations: (event.target as HTMLInputElement).checked })
   message.value = success ? '显示偏好已保存。' : '显示偏好已应用，但浏览器未能保存。'
 }
 onMounted(refresh)
@@ -30,12 +30,8 @@ onMounted(refresh)
       <h2 id="learning-content-title">学习显示</h2>
       <div class="learning-options">
         <label class="learning-toggle">
-          <span>默认展开简单英文释义</span>
-          <input type="checkbox" :checked="preferences.showEnglishDefinitions" @change="set('showEnglishDefinitions', $event)" />
-        </label>
-        <label class="learning-toggle">
           <span>显示例句中文翻译</span>
-          <input type="checkbox" :checked="preferences.showExampleTranslations" @change="set('showExampleTranslations', $event)" />
+          <input type="checkbox" :checked="preferences.showExampleTranslations" @change="setTranslations" />
         </label>
       </div>
       <p v-if="message" class="success-text" role="status">{{ message }}</p>

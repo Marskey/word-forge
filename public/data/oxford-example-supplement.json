@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "generatedAt": "2026-11-14T02:48:00Z",
+  "generator": "OpenAI",
+  "note": "为现有公开语料仍缺失的两个目标词补写并校对的例句。AI 生成，非词典原文；不代表第三方词典或语料库提供的内容。",
+  "words": [
+    {
+      "lemma": "analytics",
+      "examples": [
+        { "text": "Analytics helps the team understand how players use the game.", "forms": [], "partOfSpeech": "noun", "definition": "", "source": { "name": "WordForge 自编例句（AI 生成）", "url": "/data/oxford-example-supplement.json", "author": "WordForge" } },
+        { "text": "The studio uses analytics to measure how often players return.", "forms": [], "partOfSpeech": "noun", "definition": "", "source": { "name": "WordForge 自编例句（AI 生成）", "url": "/data/oxford-example-supplement.json", "author": "WordForge" } },
+        { "text": "We use analytics to find where new players need help.", "forms": [], "partOfSpeech": "noun", "definition": "", "source": { "name": "WordForge 自编例句（AI 生成）", "url": "/data/oxford-example-supplement.json", "author": "WordForge" } }
+      ]
+    },
+    {
+      "lemma": "film-maker",
+      "examples": [
+        { "text": "The film-maker spent a year working on her first documentary.", "forms": [], "partOfSpeech": "noun", "definition": "", "source": { "name": "WordForge 自编例句（AI 生成）", "url": "/data/oxford-example-supplement.json", "author": "WordForge" } },
+        { "text": "A young film-maker asked local residents to share their stories.", "forms": [], "partOfSpeech": "noun", "definition": "", "source": { "name": "WordForge 自编例句（AI 生成）", "url": "/data/oxford-example-supplement.json", "author": "WordForge" } },
+        { "text": "The film-maker discussed his latest project with the audience.", "forms": [], "partOfSpeech": "noun", "definition": "", "source": { "name": "WordForge 自编例句（AI 生成）", "url": "/data/oxford-example-supplement.json", "author": "WordForge" } }
+      ]
+    }
+  ]
+}

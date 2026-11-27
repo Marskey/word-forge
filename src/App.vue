@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useLibrary } from './stores/library'
 import AppIcon from './components/AppIcon.vue'
 import PronunciationHelp from './components/PronunciationHelp.vue'
+import ExampleLookupHost from './components/ExampleLookupHost.vue'
 import { useAccount } from './stores/account'
 
 const store = useLibrary()
@@ -29,7 +30,7 @@ watch(() => account.user, (user, previous) => {
   if (previous && !user && route.path !== '/account') void router.replace('/account')
 })
 const online = ref(navigator.onLine)
-const nav = [{ to: '/', icon: 'home', title: '学习概览' }, { to: '/words', icon: 'book', title: '我的词库' }, { to: '/study', icon: 'study', title: '专注复习' }, { to: '/settings', icon: 'settings', title: '数据与设置' }]
+const nav = [{ to: '/', icon: 'home', title: '学习概览' }, { to: '/words', icon: 'book', title: '我的词库' }, { to: '/discover', icon: 'leaf', title: '发现单词' }, { to: '/study', icon: 'study', title: '专注复习' }, { to: '/settings', icon: 'settings', title: '数据与设置' }]
 async function refresh() { await store.refresh().catch(() => undefined) }
 function updateNetwork() { online.value = navigator.onLine; if (online.value) void refresh() }
 function onVisible() { if (document.visibilityState === 'visible') void refresh() }
@@ -76,6 +77,7 @@ onBeforeUnmount(() => {
         <template v-if="store.ready">
           <div v-if="store.notice" class="notice" role="status"><AppIcon name="check" :size="18" />{{ store.notice }}<button class="icon-btn" aria-label="关闭提示" @click="store.notice = ''"><AppIcon name="close" :size="16" /></button></div>
           <RouterView :key="`${account.scope}:${route.path}`" />
+          <ExampleLookupHost :key="account.scope" />
         </template>
       </main>
       <footer class="app-footer">WordForge</footer>
@@ -85,8 +87,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.auth-shell { max-width: 560px; margin: 0 auto; padding: 64px 24px; }
-.auth-brand { font-size: 24px; font-weight: 650; color: #2b493a; margin-bottom: 48px; }
 .navigation-progress { position: fixed; inset: 0 0 auto; height: 3px; z-index: 50; overflow: hidden; pointer-events: none; background: #e0e9d6; }
 .navigation-progress::after { content: ''; display: block; width: 35%; height: 100%; background: #547247; animation: navigation-progress 1.2s ease-in-out infinite; }
 @keyframes navigation-progress { from { transform: translateX(-100%); } to { transform: translateX(390%); } }

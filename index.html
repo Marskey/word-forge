@@ -7,9 +7,18 @@
     <meta name="description" content="WordForge · 把见过的单词，变成自己的词汇。独立训练词义、拼写和听写。" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>WordForge · 单词锻造所</title>
+    <style>
+      .auth-shell { box-sizing: border-box; max-width: 560px; margin: 0 auto; padding: 64px 24px; }
+      .auth-brand { font-size: 24px; font-weight: 650; color: #2b493a; margin-bottom: 48px; }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div class="auth-shell">
+        <div class="auth-brand">WordForge</div>
+        <main role="status">正在打开 WordForge…</main>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

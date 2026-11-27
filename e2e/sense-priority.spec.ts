@@ -22,6 +22,59 @@ async function setup(page: Page, automatic = true, entries = senses, lemma = 'fl
   return dialog
 }
 
+test('choosing a specialist sense makes it the first editor and review sense', async ({ page }) => {
+  await page.route('**/api/learning-content', route => route.fulfill({ json: { senses, model: 'priority-e2e', promptVersion: 'priority-v1' } }))
+  const dialog = await setup(page)
+  await expect(dialog.getByRole('status')).toContainText('已评估 3 个词义')
+  await dialog.getByLabel('主要复习词义').selectOption('tray')
+  await expect(dialog.locator('.editor-sense').first().getByRole('heading')).toHaveText('词义 1')
+  await expect(dialog.locator('.editor-sense').first().getByLabel('中文核心释义')).toHaveValue('育苗浅盘')
+  await dialog.locator('.editor-sense').first().screenshot({ path: test.info().outputPath('chosen-primary-sense.png') })
+  await dialog.getByRole('button', { name: '添加到词库' }).click()
+  await expect(dialog).not.toBeVisible()
+  await page.reload()
+  await expect(page.locator('.word-row').first()).toContainText('育苗浅盘')
+  await page.locator('.word-row').first().click()
+  await expect(page.locator('.sense-content').first().getByRole('heading')).toHaveText('育苗浅盘')
+  await page.goto('/study?mode=spelling')
+  await page.getByRole('button', { name: '开始练习' }).click()
+  await expect(page.locator('.spelling-hint').first().getByRole('heading')).toHaveText('育苗浅盘')
+  await page.goto('/study?mode=recognition')
+  await page.getByRole('button', { name: '开始练习' }).click()
+  await page.getByRole('button', { name: '显示答案', exact: true }).click()
+  await expect(page.locator('.sense-content').first().getByRole('heading')).toHaveText('育苗浅盘')
+})
+
+test('manual selection survives an in-flight AI assessment and a dictionary refresh', async ({ page }) => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let pending = false
+  await page.route('**/api/learning-content', async route => {
+    pending = true
+    await gate
+    await route.fulfill({ json: { senses, model: 'priority-e2e', promptVersion: 'priority-v1' } })
+  })
+  const dialog = await setup(page)
+  await expect.poll(() => pending).toBe(true)
+  await dialog.getByLabel('主要复习词义').selectOption('dull')
+  release()
+  await expect(dialog.getByRole('status')).toContainText('已评估 3 个词义')
+  await expect(dialog.getByLabel('主要复习词义')).toHaveValue('dull')
+  await expect(dialog.locator('.editor-sense').first().getByLabel('中文核心释义')).toHaveValue('乏味的')
+  await dialog.getByLabel('中文核心释义').fill('乏味的（我的释义）')
+  await dialog.getByLabel('主要复习词义').selectOption('tray')
+  await dialog.getByLabel('主要复习词义').selectOption('dull')
+  await expect(dialog.getByLabel('中文核心释义')).toHaveValue('乏味的（我的释义）')
+  await dialog.getByRole('button', { name: '重新查词', exact: true }).click()
+  await expect(dialog.getByRole('button', { name: '添加到词库' })).toBeEnabled()
+  await expect(dialog.getByLabel('主要复习词义')).toHaveValue('dull')
+  await expect(dialog.getByLabel('中文核心释义')).toHaveValue('乏味的（我的释义）')
+  await dialog.getByRole('button', { name: '添加到词库' }).click()
+  await expect(dialog).not.toBeVisible()
+  await page.reload()
+  await expect(page.locator('.word-row').first()).toContainText('乏味的（我的释义）')
+})
+
 test('AI promotes the preferred phrase sense into the main fields and saved library summary', async ({ page }) => {
   const meanings = phraseSenses
   await page.route('**/api/learning-content', route => route.fulfill({ json: { senses: meanings, model: 'priority-e2e', promptVersion: 'priority-v1' } }))
@@ -52,7 +105,7 @@ test('AI promotes the preferred phrase sense into the main fields and saved libr
   await expect(dialog.getByLabel('中文核心释义')).toHaveValue('好像；仿佛')
 })
 
-test('previously assessed words use the preferred sense in summaries and the editor without resetting progress', async ({ page }) => {
+test('saved words allow changing the primary sense without a lookup or resetting progress', async ({ page }) => {
   await page.route('**/api/learning-content?capabilities=1', route => route.fulfill({ json: { configured: false } }))
   await page.goto('/words')
   const before = await page.evaluate(async meanings => {
@@ -78,6 +131,9 @@ test('previously assessed words use the preferred sense in summaries and the edi
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByLabel('词性（Part of Speech）')).toHaveValue('conj')
   await expect(dialog.getByLabel('中文核心释义')).toHaveValue('好像；仿佛')
+  await expect(dialog.getByLabel('主要复习词义').getByRole('option')).toHaveCount(2)
+  await dialog.getByLabel('主要复习词义').selectOption('dismissal')
+  await expect(dialog.locator('.editor-sense').first().getByLabel('中文核心释义')).toHaveValue('才怪；怎么可能')
   await dialog.getByRole('button', { name: '保存修改', exact: true }).click()
   await expect(dialog).not.toBeVisible()
   const after = await page.evaluate(async () => {
@@ -87,8 +143,13 @@ test('previously assessed words use the preferred sense in summaries and the edi
   })
   expect(after.cards).toEqual(before.cards)
   expect(after.events).toEqual(before.events)
-  expect(after.words[0]).toMatchObject({ id: before.words[0].id, partOfSpeech: 'conj', meaningZh: '好像；仿佛' })
-  expect(after.words[0].senses.map((sense: { id: string }) => sense.id)).toEqual(['comparison', 'dismissal'])
+  expect(after.words[0]).toMatchObject({ id: before.words[0].id, partOfSpeech: 'intj', meaningZh: '才怪；怎么可能' })
+  expect(after.words[0].senses.map((sense: { id: string }) => sense.id)).toEqual(['dismissal', 'comparison'])
+  expect(after.words[0].senses[0].isPrimary).toBe(true)
+  await page.reload()
+  await page.getByRole('button', { name: '编辑单词', exact: true }).click()
+  await expect(dialog.getByLabel('主要复习词义')).toHaveValue('dismissal')
+  await expect(dialog.getByLabel('中文核心释义')).toHaveValue('才怪；怎么可能')
 })
 
 test('AI assesses complete senses in one request; collapsed senses survive saving, reload and spelling practice', async ({ page }) => {
@@ -108,11 +169,12 @@ test('AI assesses complete senses in one request; collapsed senses survive savin
   await expect(dialog.locator('.other-senses')).not.toHaveAttribute('open')
   await expect(dialog.locator('.ai-completion button')).toBeDisabled()
   await page.screenshot({ path: test.info().outputPath('priority-editor.png') })
-  await dialog.getByLabel('选择词性 / 词义').selectOption('dull')
+  await dialog.getByLabel('主要复习词义').selectOption('dull')
   await expect(dialog.getByLabel('中文核心释义')).toBeVisible()
   await expect(dialog.getByLabel('中文核心释义')).toHaveValue('乏味的')
-  await dialog.getByLabel('选择词性 / 词义').selectOption('tray')
+  await dialog.getByLabel('主要复习词义').selectOption('tray')
   await expect(dialog.getByLabel('中文核心释义')).toHaveValue('育苗浅盘')
+  await dialog.getByLabel('主要复习词义').selectOption('home')
   await dialog.getByRole('button', { name: '添加到词库' }).click()
   await expect(dialog).not.toBeVisible()
   await page.getByRole('link').filter({ has: page.getByRole('heading', { name: /^flat/ }) }).click()

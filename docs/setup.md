@@ -2,6 +2,10 @@
 
 所有学习功能均需 Supabase 账号登录。先按 [云同步](cloud-sync.md) 配置账号和数据库，再按 [接口权限](ai-access.md) 配置服务端验证；MW / DeepSeek 可选，PWA 未实现。
 
+## 本地快速查词
+
+发现页的查词预览读取 `public/data/oxford-chinese/` 静态分片，使用系统语音，不调用在线词典或 AI。生成方法：先准备 `.local-data/macos-dictionaries/oxford-chinese.sqlite3`，再执行 `npm run dictionary:export`。生成数据需随 `public` 一起构建和部署；SQLite 本体无需上传。点击“收藏”后进入下述在线查询／补全流程。详见 [发现单词](oxford-discover.md)。
+
 ## 自动查词（需要登录）
 
 `npm run dev` 和 `npm run preview` 均在同源 `/api/dictionary?word=meditate` 提供服务端代理，验证当前 Supabase 用户后才访问上游。无词典 Key 时英文词条发送给 Kaikki 与 Tatoeba；缺少中文释义和例句翻译时只调用已配置的 DeepSeek，见下节。不使用 MyMemory 或其他翻译服务。词典代理响应不缓存，查词接口不接收复习记录；进度保存到当前 Supabase 账号，退出后只显示登录页。

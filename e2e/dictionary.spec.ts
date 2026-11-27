@@ -197,7 +197,6 @@ test('English explanation and example edits survive a pending lookup retry', asy
   await page.getByRole('link').filter({ has: page.getByRole('heading', { name: /^meditate/ }) }).click()
   await expect(page).toHaveURL(/\/words\/[\w-]+$/)
   await page.reload()
-  await page.getByRole('button', { name: '展开简单英文释义' }).click()
   await expect(page.getByText('To focus the mind calmly.', { exact: true })).toBeVisible()
   await expect(page.getByText('I meditate after work.', { exact: true })).toBeVisible()
 })

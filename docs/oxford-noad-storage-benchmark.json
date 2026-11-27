@@ -1,0 +1,55 @@
+{
+  "source": "new-oxford-american.sqlite3",
+  "sourceBytes": 386711552,
+  "records": 111606,
+  "normalizedKeys": 108004,
+  "format": "gzip JSON {schemaVersion:1,words:{normalized:[{id,headword,xml}]}}",
+  "gzipLevel": 6,
+  "configurations": [
+    {
+      "shards": 256,
+      "compressedBytes": 31737079,
+      "compressedMiB": 30.27,
+      "meanCompressedKiB": 121.07,
+      "p95CompressedKiB": 135.98,
+      "maxCompressedKiB": 161.04,
+      "maxUncompressedKiB": 1505.08
+    },
+    {
+      "shards": 1024,
+      "compressedBytes": 32857098,
+      "compressedMiB": 31.33,
+      "meanCompressedKiB": 31.33,
+      "p95CompressedKiB": 39.0,
+      "maxCompressedKiB": 70.48,
+      "maxUncompressedKiB": 769.32
+    },
+    {
+      "shards": 4096,
+      "compressedBytes": 35938827,
+      "compressedMiB": 34.27,
+      "meanCompressedKiB": 8.57,
+      "p95CompressedKiB": 12.46,
+      "maxCompressedKiB": 39.79,
+      "maxUncompressedKiB": 525.97
+    }
+  ],
+  "elapsedSeconds": 11.05,
+  "measuredOn": "2026-11-14",
+  "sourceSha256": "5dc364e2adb2d1e26612315320b160f308c00c2072215bb4df41971ed93a7436",
+  "xmlProfile": {
+    "parsed": 111606,
+    "parseErrors": 0,
+    "errorSamples": [],
+    "withDefinitionClass": 107173,
+    "withExampleClass": 54158,
+    "withHeadwordAmEIPA": 102220
+  },
+  "normalizationCheck": {
+    "checked": 111606,
+    "mismatches": 0,
+    "samples": []
+  },
+  "selectedShards": 4096,
+  "scope": "Local packaging size measurements only; excludes manifest, object metadata and HTTP overhead. No upload or browser integration performed."
+}

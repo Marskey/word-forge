@@ -102,6 +102,16 @@ describe('cloud repository', () => {
       await expect(c.repo.review({ ...input, rating: 4 })).rejects.toThrow('内容不同')
     } finally { await local.close() }
   })
+  it('submits a forgotten answer as a failed learning step without changing the event schema', async () => {
+    const source = await fixture(), c = client(source)
+    const input = { ...await inputFor(source), answerText: '', isCorrect: false, rating: 1 as const }
+    c.rpc.mockImplementation(async (name, args) => ({ data: name === 'submit_review' ? (args as { p_event: unknown }).p_event : raw(source), error: null }))
+    expect(await c.repo.review(input)).toMatchObject({ answerText: '', isCorrect: false, rating: 1 })
+    expect(c.rpc).toHaveBeenLastCalledWith('submit_review', expect.objectContaining({
+      p_expected_version: 0, p_stage: 'learning',
+      p_event: expect.objectContaining({ answer_text: '', is_correct: false, rating: 1 }),
+    }))
+  })
   it('rejects stale reviews and incorrect objective ratings before any writes', async () => {
     const source = await fixture(), c = client(source), input = await inputFor(source)
     await expect(c.repo.review({ ...input, expectedVersion: 1 })).rejects.toThrow('另一设备')

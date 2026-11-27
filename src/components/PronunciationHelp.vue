@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, useId } from 'vue'
+import { nextTick, ref, useId } from 'vue'
 import AppIcon from './AppIcon.vue'
+import { useModalDialog } from '../composables/use-modal-dialog'
 
 const titleId = useId()
 const dialog = ref<HTMLDialogElement>()
+const { showModal, close } = useModalDialog(dialog)
 const trigger = ref<HTMLButtonElement>()
 const opened = ref(false)
 // NOAD examples checked against the user's Key to pronunciations, pp. 1–5.
@@ -38,19 +40,18 @@ const consonants = [
 async function open() {
   opened.value = true
   await nextTick()
-  if (dialog.value?.isConnected && !dialog.value.open) dialog.value.showModal()
+  showModal()
 }
-function close() { dialog.value?.close() }
-function closed() { opened.value = false; trigger.value?.focus() }
-onBeforeUnmount(close)
+function closed() { opened.value = false; trigger.value?.focus({ preventScroll: true }) }
 </script>
 
 <template>
   <button ref="trigger" type="button" class="icon-btn pronunciation-help-trigger" aria-label="音标帮助" title="音标帮助" aria-haspopup="dialog" @click="open"><AppIcon name="help" :size="18" /></button>
   <Teleport to="body">
   <dialog ref="dialog" class="word-dialog pronunciation-help-dialog" :aria-labelledby="titleId" @cancel.stop.prevent="close" @close="closed">
-    <div v-if="opened" class="pronunciation-help-content">
+    <div v-if="opened" class="pronunciation-help-layout">
       <div class="pronunciation-help-heading"><h2 :id="titleId">音标与发音帮助</h2><button type="button" class="icon-btn" aria-label="关闭音标帮助" autofocus @click="close"><AppIcon name="close" /></button></div>
+      <div class="pronunciation-help-content">
       <p>先看词条标注的体系，再对照例词理解声音。MW Collegiate / Intermediate 使用 MW 标注，MW Learners 和本应用的 Wiktionary 使用 IPA。</p>
       <p class="settings-hint">你提供的 PDF 使用 NOAD 重拼体系，并非 MW 专用音标表。下表将它们分列，方便对照；不会转换或更改词条已保存的音标与录音。</p>
       <section aria-label="音标符号对照">
@@ -79,6 +80,7 @@ onBeforeUnmount(close)
         <p class="settings-hint">单词发音可在单词详情中播放，以界面显示的实际音频来源为准。</p>
       </section>
       <button type="button" class="btn btn-primary" @click="close">关闭帮助</button>
+      </div>
     </div>
   </dialog>
   </Teleport>
@@ -87,8 +89,9 @@ onBeforeUnmount(close)
 <style scoped>
 .pronunciation-help-trigger { flex-shrink: 0; width: 28px; height: 32px; color: #839478; }
 .pronunciation-help-dialog { width: min(760px, calc(100vw - 30px)); }
-.pronunciation-help-content { padding: 24px; display: flex; flex-direction: column; gap: 16px; font-size: 14px; line-height: 1.8; }
-.pronunciation-help-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.pronunciation-help-layout { display: grid; grid-template-rows: auto minmax(0, 1fr); max-height: calc(var(--dialog-max-height) - 2px); min-width: 0; }
+.pronunciation-help-content { min-height: 0; padding: 24px; display: flex; flex-direction: column; gap: 16px; font-size: 14px; line-height: 1.8; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.pronunciation-help-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 17px 24px; border-bottom: 1px solid #e9ede4; }
 .pronunciation-help-heading h2 { font-size: 21px; }
 section h3 { font-size: 16px; margin: 12px 0 8px; }
 section p + p { margin-top: 8px; }
@@ -104,6 +107,7 @@ li + li { margin-top: 8px; }
 @media (max-width: 600px) {
   .pronunciation-help-trigger { width: 32px; height: 36px; }
   .pronunciation-help-content { padding: 20px 16px; font-size: 13px; }
+  .pronunciation-help-heading { padding: 13px 16px; }
   th, td { padding: 7px 6px; }
   .guide-symbol { font-size: 16px; }
 }

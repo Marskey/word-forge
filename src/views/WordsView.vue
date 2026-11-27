@@ -5,7 +5,7 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { useLibrary } from '../stores/library'
 import { useLibraryNavigation } from '../stores/library-navigation'
 import AppIcon from '../components/AppIcon.vue'
-import WordEditor from '../components/WordEditor.vue'
+import { WordEditor } from '../components/deferred-dialogs'
 import { primarySenseFor, sensesFor } from '../domain/senses'
 import { phoneticLabel } from '../domain/content'
 

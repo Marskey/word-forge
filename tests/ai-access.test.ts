@@ -67,10 +67,10 @@ describe('AI access enforcement at the provider boundary', () => {
     expect((await handleLearningContent(request(), { ...env, AI_ALLOWED_EMAILS: 'friend@example.com' }, fetcher)).status).toBe(403)
     expect(provider).toHaveBeenCalledTimes(1)
   })
-  it('protects reference-pronunciation generation too', async () => {
+  it.each(['mw-phonetic', 'sentence-translation'])('protects %s generation too', async task => {
     const { fetcher, provider } = boundary({ ...user, email: 'stranger@example.com' })
-    expect((await handleLearningContent(request(null, 'mw-phonetic'), env, fetcher)).status).toBe(401)
-    expect((await handleLearningContent(request(undefined, 'mw-phonetic'), env, fetcher)).status).toBe(403)
+    expect((await handleLearningContent(request(null, task), env, fetcher)).status).toBe(401)
+    expect((await handleLearningContent(request(undefined, task), env, fetcher)).status).toBe(403)
     expect(provider).not.toHaveBeenCalled()
   })
   it('fails closed when authentication is unavailable without leaking errors', async () => {

@@ -3,6 +3,7 @@ import { preferences } from '../stores/preferences'
 import { commonsFilename, recordingUrl } from '../domain/audio-cache'
 import { audioCacheEvents, audioCacheRepository, fetchPlayableRecording } from './audio-cache'
 import { BufferedAudioPlayer } from './buffered-audio'
+import { prepareRecordingPlayback } from './recording-playback'
 import type { CachedAudio } from '../domain/audio-cache'
 import { AccountAccessError } from './api'
 
@@ -101,10 +102,10 @@ export class PronunciationAudioProvider implements AudioProvider {
   ) {}
   private get cache() { return this.cacheOverride ?? audioCacheRepository }
 
-  private remember(recording: CachedAudio, persistent: boolean): void {
+  private remember(recording: CachedAudio, persistent: boolean, playback: Blob): void {
     const existing = this.prepared.get(recording.url)
     if (existing) { existing.persistent ||= persistent; return }
-    this.prepared.set(recording.url, { url: URL.createObjectURL(new Blob([recording.data], { type: 'audio/mpeg' })), persistent })
+    this.prepared.set(recording.url, { url: URL.createObjectURL(playback), persistent })
     while (this.prepared.size > 4) {
       const oldest = this.prepared.keys().next().value!
       URL.revokeObjectURL(this.prepared.get(oldest)!.url)
@@ -118,7 +119,10 @@ export class PronunciationAudioProvider implements AudioProvider {
     const generation = this.cacheGeneration
     try {
       const recording = await this.cache.get(url)
-      if (recording && generation === this.cacheGeneration) this.remember(recording, true)
+      if (recording && generation === this.cacheGeneration) {
+        const playback = await prepareRecordingPlayback(recording.data, preferences.value.audioLeadInMs)
+        if (generation === this.cacheGeneration) this.remember(recording, true, playback)
+      }
     } catch { /* Cache failure must not disable online audio or system speech. */ }
   }
 
@@ -218,16 +222,16 @@ export class PronunciationAudioProvider implements AudioProvider {
               recording = loaded.recording
               cacheAllowed = loaded.cacheAllowed
               return recording.data
-            }, rate, signal, () => {
+            }, rate, signal, playback => {
               if (!recording || signal.aborted) return
-              this.remember(recording, false)
+              this.remember(recording, false, playback)
               if (!cacheAllowed) {
                 info = { ...preferred, label: `${preferred.label} · 已缓冲` }
                 onSource?.(info)
               }
               if (cacheAllowed && this.cache.put) saving = this.cache.put(recording).then(metadata => {
                 if (generation === this.generation && !signal.aborted) {
-                  this.remember(recording!, true)
+                  this.remember(recording!, true, playback)
                   audioCacheEvents.dispatchEvent(new CustomEvent('saved', { detail: metadata }))
                   info = { ...preferred, label: `${preferred.label} · 已自动保存` }
                   onSource?.(info)
@@ -237,7 +241,7 @@ export class PronunciationAudioProvider implements AudioProvider {
                 info = { ...preferred, warning: `录音正常播放，但未能保存到本机：${error instanceof Error ? error.message : '本地存储不可用。'}` }
                 onSource?.(info)
               })
-            })
+            }, preferences.value.audioLeadInMs)
             await saving
             return info
           } catch (error) {

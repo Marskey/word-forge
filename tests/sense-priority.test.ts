@@ -6,6 +6,7 @@ import type { WordSense } from '../src/domain/content'
 import { LocalRepository } from '../src/adapters/database'
 import { createBackup } from '../src/adapters/backup'
 import { validateSnapshot } from '../src/domain/import-data'
+import { fromCloudSnapshot, toCloudCard, toCloudEvent, toCloudWord } from '../src/adapters/cloud-repository'
 
 vi.mock('../server/ai-access', async importOriginal => ({ ...await importOriginal<typeof import('../server/ai-access')>(),
   requireAiUser: vi.fn(async () => ({ id: 'owner', email: 'owner@example.com' })) }))
@@ -113,6 +114,19 @@ describe('AI sense learning priorities', () => {
     expect(primarySenseFor(legacy).meaningZh).toBe(legacy.meaningZh)
   })
 
+  it('keeps the manually chosen specialist sense first through AI assessment and summary normalization', () => {
+    const senses = ranked().map(sense => ({ ...sense, isPrimary: sense.id === 'nursery' }))
+    const grouped = groupSenses(senses)
+    expect(grouped.visible.map(item => item.sense.id)).toEqual(['nursery', 'apartment'])
+    expect(grouped.other.map(item => item.sense.id)).toEqual(['dull'])
+    const assessed = mergeGenerated(senses, result, senses)
+    const draft = { ...senses[1]!, lemma: 'flat', phonetic: '', tags: [], senses: assessed }
+    expect(primarySenseFor(draft).id).toBe('nursery')
+    expect(withPrimarySense(draft).meaningZh).toBe('育苗浅盘')
+    expect(withPrimarySense(draft).senses[0]?.isPrimary).toBe(true)
+    expect(sensePriorityFor(assessed[0]!)).toBe('specialized')
+  })
+
   it('preserves recommendation metadata through save, reopen, export and import validation', async () => {
     const repository = new LocalRepository(`priority-${crypto.randomUUID()}`)
     try {
@@ -127,5 +141,36 @@ describe('AI sense learning priorities', () => {
       Reflect.set(invalid[0]!.learningPriority!, 'level', 'made-up-frequency')
       expect(() => validateSenses(invalid)).toThrow('优先级')
     } finally { await repository.close() }
+  })
+
+  it('persists the manual choice through reopening, cloud serialization and backup without resetting reviews', async () => {
+    const repository = new LocalRepository(`manual-primary-${crypto.randomUUID()}`)
+    try {
+      const senses = ranked()
+      const word = await repository.saveWord(withPrimarySense({ ...senses[0]!, lemma: 'flat', phonetic: '', tags: [], senses }))
+      const snapshot = await repository.snapshot()
+      const card = snapshot.cards.find(card => card.cardType === 'spelling')!
+      await repository.review({ id: crypto.randomUUID(), cardId: card.id, expectedVersion: 0, rating: 3, isCorrect: true,
+        answerText: 'flat', responseMs: 100, reviewedAt: new Date().toISOString() })
+      const before = await repository.snapshot()
+      const selected = withPrimarySense({ ...word, senses: senses.map(sense => ({ ...sense, isPrimary: sense.id === 'nursery' })) })
+      await repository.saveWord(selected, word.id, word.updatedAt)
+      await repository.close()
+      const after = await repository.snapshot()
+      expect(after.cards).toEqual(before.cards)
+      expect(after.events).toEqual(before.events)
+      const backup = validateSnapshot(createBackup(after))
+      const cloud = fromCloudSnapshot({ words: after.words.map(toCloudWord), cards: after.cards.map(toCloudCard), events: after.events.map(toCloudEvent) })
+      for (const data of [after, backup, cloud]) {
+        expect(data.words[0]?.senses?.[0]?.isPrimary).toBe(true)
+        expect(primarySenseFor(data.words[0]!).id).toBe('nursery')
+        expect(data.words[0]?.meaningZh).toBe('育苗浅盘')
+      }
+    } finally { await repository.close() }
+  })
+
+  it('rejects malformed or multiple primary selections', () => {
+    expect(() => validateSenses(seeds().map(sense => ({ ...sense, isPrimary: true })))).toThrow('只能选择一个')
+    expect(() => validateSenses([{ ...seeds()[0], isPrimary: 'true' }])).toThrow('标记无效')
   })
 })

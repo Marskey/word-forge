@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LocalRepository } from '../src/adapters/database'
 import { dueCards } from '../src/domain/learning'
 import { createBackup } from '../src/adapters/backup'
+import { validateSnapshot } from '../src/domain/import-data'
 import type { ReviewInput, StudyCard, WordDraft } from '../src/domain/models'
 
 const draft: WordDraft = { lemma: 'meditate', meaningZh: '冥想；沉思', definition: 'to think quietly', phonetic: '', exampleText: '', exampleTranslation: '', tags: ['daily'] }
@@ -82,6 +83,22 @@ describe('transactional local repository', () => {
     const updated = state.cards.find(c => c.id === card.id)!
     expect(dueCards(state, new Date(Date.parse(updated.dueAt) - 1), 'spelling')).toHaveLength(0)
     expect(dueCards(state, new Date(updated.dueAt), 'spelling')).toHaveLength(1)
+  })
+  it('preserves an unanswered failure through retries and backup restore', async () => {
+    const { card } = await setup()
+    const attempt = input(card, { answerText: '', isCorrect: false, rating: 1 })
+    await repo.review(attempt)
+    await repo.review(attempt)
+    const snapshot = validateSnapshot(JSON.parse(JSON.stringify(createBackup(await repo.snapshot()))))
+    expect(snapshot.events).toHaveLength(1)
+    expect(snapshot.events[0]).toMatchObject({ answerText: '', isCorrect: false, rating: 1 })
+    const restored = new LocalRepository(`forgotten-${crypto.randomUUID()}`)
+    try {
+      await restored.importSnapshot(snapshot)
+      const saved = await restored.snapshot()
+      expect(saved.events[0]).toMatchObject({ answerText: '', isCorrect: false, rating: 1 })
+      expect(saved.cards.find(card => card.cardType === 'spelling')).toMatchObject({ dueAt: snapshot.cards.find(card => card.cardType === 'spelling')!.dueAt, version: 1, stage: 'learning' })
+    } finally { await restored.close() }
   })
   it('preserves schedules when editing and protects against a stale word editor', async () => {
     const { word, card } = await setup()

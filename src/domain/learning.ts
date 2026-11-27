@@ -34,15 +34,19 @@ export function validateWord(draft: WordDraft): WordDraft {
   return { ...draft, lemma, meaningZh: draft.meaningZh.trim(), definition: draft.definition.trim(), exampleText: draft.exampleText.trim(), exampleTranslation: draft.exampleTranslation.trim(), phonetic: draft.phonetic.trim(), tags, ...(enrichment ? { enrichment } : {}), ...(senses ? { senses } : {}) }
 }
 
-export function dueCards(snapshot: Snapshot, now: Date, type?: CardType): StudyCard[] {
+export function studyCards(snapshot: Snapshot, type?: CardType): StudyCard[] {
   const active = new Map(snapshot.words.filter(w => !w.archivedAt).map(w => [w.id, w]))
   return snapshot.cards
     .filter(c => {
       const word = active.get(c.wordId)
       const hasMeaning = word && (word.meaningZh.trim() || word.definition.trim() || word.senses?.some(sense => sense.meaningZh.trim() || sense.definition.trim()))
-      return word && (c.cardType === 'listening' || hasMeaning) && Date.parse(c.dueAt) <= now.getTime() && (!type || c.cardType === type)
+      return word && (c.cardType === 'listening' || hasMeaning) && (!type || c.cardType === type)
     })
     .sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id))
+}
+
+export function dueCards(snapshot: Snapshot, now: Date, type?: CardType): StudyCard[] {
+  return studyCards(snapshot, type).filter(card => Date.parse(card.dueAt) <= now.getTime())
 }
 
 export function localDay(date: Date): string {

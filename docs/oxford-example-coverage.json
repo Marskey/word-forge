@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "generatedAt": "2026-11-14T02:49:13.365635+00:00",
+  "oxfordSourceSha256": "e7740e8ac28c2f6fad0fe16c337126539be7434a0b4eb6b9299839389e927c58",
+  "source": {
+    "url": "https://huggingface.co/datasets/jake-anto/wiktionary/tree/4952b37aa5e8259eccd4b06a60c45a4d316efcaa",
+    "sha256": "b6d44d38b3ab74e6cb2e48f2c3ac29a552ebf6c6c8c0bdeebeac5dcadce8b271",
+    "dumpDate": "2026-07-06",
+    "entryCount": 1481699,
+    "files": [
+      {
+        "url": "https://huggingface.co/datasets/jake-anto/wiktionary/resolve/4952b37aa5e8259eccd4b06a60c45a4d316efcaa/entries/part=en/data_0.parquet",
+        "sha256": "cd06482660d994af2da0ec04b59ec6a18e66e68a1e93c531d7fd255e1e90166a",
+        "bytes": 55515366
+      },
+      {
+        "url": "https://huggingface.co/datasets/jake-anto/wiktionary/resolve/4952b37aa5e8259eccd4b06a60c45a4d316efcaa/senses/part=en/data_0.parquet",
+        "sha256": "d5239bdccd012b933f0cdf0272cfb7a3415f007a9d61ee63dbeecac11ee806db",
+        "bytes": 117335236
+      },
+      {
+        "url": "https://huggingface.co/datasets/jake-anto/wiktionary/resolve/4952b37aa5e8259eccd4b06a60c45a4d316efcaa/examples/part=en/data_0.parquet",
+        "sha256": "d0a54a2c568e237202a0996d3cbcea9307c11506e6f74313cb7be1d8acd57b76",
+        "bytes": 87317097
+      },
+      {
+        "url": "https://huggingface.co/datasets/jake-anto/wiktionary/resolve/4952b37aa5e8259eccd4b06a60c45a4d316efcaa/forms/part=en/data_0.parquet",
+        "sha256": "9f29fbd0bfd6e8e40d5a4013b00b721f7841c6140d20dd27219905eb0364d772",
+        "bytes": 13356291
+      }
+    ],
+    "attribution": "Wiktionary contributors; Jake Anto, Wiktionary Structured (2026), derived via Wiktextract; CC BY-SA 4.0",
+    "selectionSha256": "b2b67e6e8bf44fac8df7a8affeb09dff0936b9911fde29383354ff25133f80c3"
+  },
+  "wordCount": 4957,
+  "coveredWordCount": 4957,
+  "exampleCount": 12549,
+  "missingLemmas": [],
+  "supplements": [
+    {
+      "name": "Tatoeba",
+      "url": "https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_detailed.tsv.bz2",
+      "sha256": "afec98e4c44a72f8fc709ce4d672fd3ab7f9ca731402f5d35e384b0b21b207c5",
+      "snapshotDate": "2026-11-07",
+      "entryCount": 2040567,
+      "coveredWordCount": 995,
+      "exampleCount": 2982,
+      "licenseIndex": {
+        "url": "https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_CC0.tsv.bz2",
+        "sha256": "c2e2edd063a31cbbc8e416a4858225e934bbb0afff485031821e59f230ccf1ca"
+      }
+    },
+    {
+      "name": "WordForge 自编例句（AI 生成）",
+      "url": "/data/oxford-example-supplement.json",
+      "sha256": "7479e701239c62395abbbfc24ffe9fd20e4a394651ca84cf9d546fed870fc3b2",
+      "coveredWordCount": 2,
+      "exampleCount": 6,
+      "generator": "OpenAI"
+    }
+  ]
+}

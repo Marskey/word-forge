@@ -19,7 +19,7 @@ async function setup(page: Page, aiConfigured = false) {
   await page.addInitScript(() => localStorage.setItem('wordforge-preferences-v1', JSON.stringify({ pronunciationSource: 'merriam-webster' })))
   await page.route('**/api/learning-content?capabilities=1', route => route.fulfill({ json: { configured: aiConfigured, model: 'test-model', promptVersion: 'test-v1' } }))
   await page.route('**/api/dictionary?**', async route => {
-    const result = await handleLookup(new Request(route.request().url()), upstream, { MERRIAM_WEBSTER_LEARNERS_API_KEY: 'test-learner-key' })
+    const result = await handleLookup(new Request(route.request().url()), upstream, { MERRIAM_WEBSTER_LEARNERS_API_KEY: 'test-learner-key', MERRIAM_WEBSTER_API_KEY: 'test-primary-key' })
     await route.fulfill({ status: result.status, headers: Object.fromEntries(result.headers), body: await result.text() })
   })
   await page.route('**/api/pronunciation?**', async route => {
@@ -56,7 +56,7 @@ test('ceremonies offers ceremony; switching retrieves Learners meaning and paire
   await expect(dialog.getByLabel('发音标注')).toHaveValue('ˈser-ə-ˌmō-nē')
   await expect(dialog.getByLabel('中文核心释义')).toHaveValue('特殊场合的正式仪式')
   await expect(dialog.getByRole('region', { name: 'MW 候选词头' })).toHaveCount(0)
-  expect(queries).toEqual([{ word: 'ceremonies', product: 'learners' }, { word: 'ceremony', product: 'learners' }, { word: 'ceremony', product: 'collegiate' }])
+  expect(queries).toEqual([{ word: 'ceremonies', product: 'learners' }, { word: 'ceremonies', product: 'collegiate' }, { word: 'ceremony', product: 'learners' }, { word: 'ceremony', product: 'collegiate' }])
   expect(generations).toBe(1)
   await dialog.getByRole('button', { name: '添加到词库' }).click()
   await expect(dialog).not.toBeVisible()

@@ -18,6 +18,7 @@ export function sensesFor(word: WordDraft): WordSense[] {
 export function validateSenses(value: unknown): WordSense[] {
   if (!Array.isArray(value)) throw new Error('词义数据无效。')
   const ids = new Set<string>()
+  let hasPrimary = false
   return value.map(raw => {
     if (!raw || typeof raw !== 'object') throw new Error('词义数据无效。')
     const sense = raw as WordSense
@@ -26,6 +27,11 @@ export function validateSenses(value: unknown): WordSense[] {
     }
     if (!sense.id.trim() || ids.has(sense.id)) throw new Error('词义 ID 为空或重复。')
     ids.add(sense.id)
+    if (sense.isPrimary !== undefined && typeof sense.isPrimary !== 'boolean') throw new Error('主要复习词义标记无效。')
+    if (sense.isPrimary) {
+      if (hasPrimary) throw new Error('只能选择一个主要复习词义。')
+      hasPrimary = true
+    }
     if (!sense.sources || typeof sense.sources !== 'object' || Array.isArray(sense.sources)) throw new Error('词义缺少来源信息。')
     if (sense.learningPriority !== undefined) {
       const priority = sense.learningPriority
@@ -65,9 +71,11 @@ export function needsAiAssistance(sense: WordSense): boolean {
 
 export function groupSenses(senses: WordSense[], preservePlacement = false) {
   const indexed = senses.map((sense, index) => ({ sense, index }))
+  const primary = indexed.find(({ sense }) => sense.isPrimary)
+  const remaining = indexed.filter(item => item !== primary)
   const levelFor = (sense: WordSense) => preservePlacement ? sense.learningPriority?.level : sensePriorityFor(sense)
-  const visible = indexed.filter(({ sense }) => !levelFor(sense) || levelFor(sense) === 'core')
-  const other = indexed.filter(({ sense }) => ['useful', 'specialized'].includes(levelFor(sense) ?? ''))
+  const visible = [...(primary ? [primary] : []), ...remaining.filter(({ sense }) => !levelFor(sense) || levelFor(sense) === 'core')]
+  const other = remaining.filter(({ sense }) => ['useful', 'specialized'].includes(levelFor(sense) ?? ''))
     .sort((a, b) => Number(levelFor(a.sense) === 'specialized') - Number(levelFor(b.sense) === 'specialized'))
   // Even an entirely specialist word should offer one meaning immediately.
   if (!visible.length && other.length) visible.push(other.shift()!)

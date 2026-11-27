@@ -146,7 +146,6 @@ test('refreshing an old Collegiate word replaces old dictionary senses with Lear
   await dialog.getByRole('button', { name: '保存修改' }).click()
   await expect(dialog).not.toBeVisible()
   await expect(page.getByText('To set apart formally.', { exact: true })).toHaveCount(0)
-  await page.getByRole('region', { name: '词义 2', exact: true }).getByRole('button', { name: '展开简单英文释义' }).click()
   await expect(page.getByText('My personal learning note.', { exact: true })).toBeVisible()
   await expect(page.getByText(credit.name, { exact: true }).first()).toBeVisible()
 })

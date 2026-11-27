@@ -58,6 +58,8 @@ export interface WordSense {
   sources: Partial<Record<ContentField, SourceCredit>>
   pronunciation?: DictionaryPronunciation
   learningPriority?: SenseLearningPriority
+  // A deliberate learner choice takes precedence over AI recommendations.
+  isPrimary?: boolean
 }
 
 export const sensePriorityLevels = ['core', 'useful', 'specialized'] as const
@@ -85,9 +87,19 @@ export interface LookupEntry {
 export interface LookupResult {
   entries: LookupEntry[]
   warnings: string[]
+  pronunciation?: PronunciationResult & { source: DictionaryPronunciation['source']; error?: string }
   frequency?: WordFrequency
   wordForms?: DictionaryWordForm[]
   headwords?: HeadwordSuggestion[]
+}
+
+// A completed, user-initiated lookup can seed a new unsaved editor without
+// repeating its requests or treating the preview as an existing library word.
+export interface LookupSnapshot {
+  lemma: string
+  pronunciationSource: DictionaryPronunciation['source']
+  result?: LookupResult
+  error?: string
 }
 
 // Search candidates are not confirmed inflection/family relationships.
