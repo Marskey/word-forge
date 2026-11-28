@@ -1,12 +1,13 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 defineProps<{ error?: Error }>()
 function reopen() { window.location.reload() }
 </script>
 
 <template>
   <div class="dialog-load-status notice" :role="error ? 'alert' : 'status'">
-    <template v-if="error">弹窗加载失败。<button type="button" class="btn btn-soft" @click="reopen">重新打开页面</button></template>
-    <template v-else>正在打开…</template>
+    <template v-if="error">{{ t('弹窗加载失败。') }}<button type="button" class="btn btn-soft" @click="reopen">{{ t('重新打开页面') }}</button></template>
+    <template v-else>{{ t('正在打开…') }}</template>
   </div>
 </template>
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import type { DictionaryPronunciation } from '../domain/content'
 import { audio, BrowserSpeechProvider, preferredAudioInfo } from '../adapters/audio'
@@ -43,12 +44,12 @@ onBeforeUnmount(() => { generation++; audio.stop(); speech.stop() })
 
 <template>
   <div class="audio-control">
-    <button type="button" class="btn btn-soft" :disabled="playing || preparing" @click="play"><AppIcon name="sound" :size="17" />{{ playing ? '播放中…' : label }}</button>
-    <span class="audio-source-label">{{ info.label }}</span>
-    <a v-if="info.source === 'recording' && pronunciation?.recordingSourceUrl" :href="pronunciation.recordingSourceUrl" target="_blank" rel="noopener noreferrer" class="audio-source-label">录音来源与版权 ↗</a>
-    <p v-if="info.warning" class="audio-fallback-note" role="status">{{ info.warning }}</p>
-    <RouterLink v-if="info.warning" to="/settings" class="text-link text-xs">设置发音来源与播放方式</RouterLink>
-    <p v-else-if="pronunciation?.transcription && info.source === 'tts'" class="audio-fallback-note">词典音标供参考，不是当前合成语音的配套标注。</p>
-    <p v-if="error" role="alert" class="error-text">{{ error }}</p>
+    <button type="button" class="btn btn-soft" :disabled="playing || preparing" @click="play"><AppIcon name="sound" :size="17" />{{ playing ? t('播放中…') : t(label) }}</button>
+    <span class="audio-source-label">{{ t(info.label) }}</span>
+    <a v-if="info.source === 'recording' && pronunciation?.recordingSourceUrl" :href="pronunciation.recordingSourceUrl" target="_blank" rel="noopener noreferrer" class="audio-source-label">{{ t('录音来源与版权 ↗') }}</a>
+    <p v-if="info.warning" class="audio-fallback-note" role="status">{{ t(info.warning) }}</p>
+    <RouterLink v-if="info.warning" to="/settings" class="text-link text-xs">{{ t('设置发音来源与播放方式') }}</RouterLink>
+    <p v-else-if="pronunciation?.transcription && info.source === 'tts'" class="audio-fallback-note">{{ t('词典音标供参考，不是当前合成语音的配套标注。') }}</p>
+    <p v-if="error" role="alert" class="error-text">{{ t(error) }}</p>
   </div>
 </template>

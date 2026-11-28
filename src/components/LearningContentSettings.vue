@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onMounted, ref } from 'vue'
 import { aiCapabilities, type AiCapabilities } from '../adapters/learning-content'
 import { preferences, savePreferences } from '../stores/preferences'
@@ -27,29 +28,29 @@ onMounted(refresh)
 <template>
   <div class="learning-settings-grid">
     <section class="panel learning-settings-card" aria-labelledby="learning-content-title">
-      <h2 id="learning-content-title">学习显示</h2>
+      <h2 id="learning-content-title">{{ t('学习显示') }}</h2>
       <div class="learning-options">
         <label class="learning-toggle">
-          <span>显示例句中文翻译</span>
+          <span>{{ t('显示例句中文翻译') }}</span>
           <input type="checkbox" :checked="preferences.showExampleTranslations" @change="setTranslations" />
         </label>
       </div>
-      <p v-if="message" class="success-text" role="status">{{ message }}</p>
+      <p v-if="message" class="success-text" role="status">{{ t(message) }}</p>
     </section>
 
     <section class="panel learning-settings-card" aria-labelledby="deepseek-settings-title">
       <div class="card-heading">
-        <h2 id="deepseek-settings-title">DeepSeek 内容补全</h2>
-        <span class="config-badge" :class="{ configured: !loading && !error && config?.configured }" role="status">{{ loading ? '读取中' : error ? '读取失败' : config?.configured ? '已配置' : '未配置' }}</span>
+        <h2 id="deepseek-settings-title">{{ t('DeepSeek 内容补全') }}</h2>
+        <span class="config-badge" :class="{ configured: !loading && !error && config?.configured }" role="status">{{ loading ? t('读取中') : error ? t('读取失败') : config?.configured ? t('已配置') : t('未配置') }}</span>
       </div>
       <div class="ai-config-row">
         <code v-if="config?.configured">{{ config.model }}</code>
-        <span v-else class="card-note">{{ loading ? '正在读取配置…' : error ? '暂未读取到配置' : '配置 Key 后启用' }}</span>
-        <button type="button" class="text-link" aria-label="刷新 DeepSeek 配置状态" :disabled="loading" @click="refresh">{{ loading ? '刷新中…' : '刷新状态' }}</button>
+        <span v-else class="card-note">{{ loading ? t('正在读取配置…') : error ? t('暂未读取到配置') : t('配置 Key 后启用') }}</span>
+        <button type="button" class="text-link" :aria-label="t('刷新 DeepSeek 配置状态')" :disabled="loading" @click="refresh">{{ loading ? t('刷新中…') : t('刷新状态') }}</button>
       </div>
-      <p v-if="config?.configured && config.accessConfigured === false" class="settings-hint">AI 访问权限尚未配置，请联系管理员。</p>
-      <p v-else-if="config?.configured && config.requiresAuth && !account.user" class="settings-hint"><RouterLink to="/account" class="text-link">登录后使用 AI</RouterLink></p>
-      <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+      <p v-if="config?.configured && config.accessConfigured === false" class="settings-hint">{{ t('AI 访问权限尚未配置，请联系管理员。') }}</p>
+      <p v-else-if="config?.configured && config.requiresAuth && !account.user" class="settings-hint"><RouterLink to="/account" class="text-link">{{ t('登录后使用 AI') }}</RouterLink></p>
+      <p v-if="error" class="error-text" role="alert">{{ t(error) }}</p>
       <BatchSensePriorities :config="config" :loading="loading" />
     </section>
   </div>

@@ -3,15 +3,17 @@ import { defaultAudioLeadInMs, normalizeAudioLeadInMs } from '../domain/audio-pl
 
 export type PronunciationSource = 'wiktionary' | 'merriam-webster'
 export type AudioMode = 'prefer-recording' | 'recording-only' | 'tts'
-export interface Preferences { pronunciationSource: PronunciationSource; audioMode: AudioMode; audioLeadInMs: number; showExampleTranslations: boolean }
+export type InterfaceLanguage = 'zh-CN' | 'en'
+export interface Preferences { language: InterfaceLanguage; pronunciationSource: PronunciationSource; audioMode: AudioMode; audioLeadInMs: number; showExampleTranslations: boolean }
 const key = 'wordforge-preferences-v1'
-const defaults: Preferences = { pronunciationSource: 'wiktionary', audioMode: 'prefer-recording', audioLeadInMs: defaultAudioLeadInMs, showExampleTranslations: false }
+const defaults: Preferences = { language: 'zh-CN', pronunciationSource: 'wiktionary', audioMode: 'prefer-recording', audioLeadInMs: defaultAudioLeadInMs, showExampleTranslations: false }
 
 function load(): Preferences {
   if (typeof window === 'undefined') return { ...defaults }
   try {
     const raw = JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<Preferences>
     return {
+      language: raw.language === 'en' ? 'en' : defaults.language,
       pronunciationSource: raw.pronunciationSource === 'merriam-webster' ? raw.pronunciationSource : defaults.pronunciationSource,
       audioMode: raw.audioMode === 'recording-only' || raw.audioMode === 'tts' ? raw.audioMode : defaults.audioMode,
       audioLeadInMs: normalizeAudioLeadInMs(raw.audioLeadInMs),

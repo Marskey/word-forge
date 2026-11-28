@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../i18n'
+import LanguageSelect from '../components/LanguageSelect.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAccount } from '../stores/account'
@@ -42,18 +44,18 @@ async function submit() {
 </script>
 
 <template>
-  <div class="page-heading"><h1>{{ title }}</h1><RouterLink v-if="account.user" to="/settings" class="text-link">返回设置</RouterLink></div>
+  <div class="page-heading"><h1>{{ t(title) }}</h1><RouterLink v-if="account.user" to="/settings" class="text-link">{{ t('返回设置') }}</RouterLink><LanguageSelect v-else /></div>
   <section class="panel account-panel">
-    <p v-if="!account.configured" class="settings-hint">账号服务尚未配置，请联系管理员。</p>
+    <p v-if="!account.configured" class="settings-hint">{{ t('账号服务尚未配置，请联系管理员。') }}</p>
     <form v-else @submit.prevent="submit">
-      <label v-if="mode !== 'reset'">邮箱<input v-model="email" type="email" autocomplete="email" maxlength="254" required :disabled="account.busy" /></label>
-      <label v-if="mode !== 'forgot'">{{ mode === 'reset' ? '新密码' : '密码' }}<input v-model="password" type="password" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" :minlength="mode === 'login' ? 1 : 8" maxlength="128" required :disabled="account.busy" /></label>
-      <label v-if="mode === 'reset'">确认密码<input v-model="confirmation" type="password" autocomplete="new-password" minlength="8" maxlength="128" required :disabled="account.busy" /></label>
-      <button class="btn btn-primary" :disabled="account.busy" type="submit">{{ account.busy ? '请稍候…' : title }}</button>
-      <div v-if="mode !== 'reset'" class="account-links"><button v-if="mode !== 'login'" class="text-link" type="button" @click="change('login')">返回登录</button><span v-else class="settings-hint">账号由管理员创建</span><button v-if="mode === 'login'" class="text-link" type="button" @click="change('forgot')">忘记密码</button></div>
+      <label v-if="mode !== 'reset'">{{ t('邮箱') }}<input v-model="email" type="email" autocomplete="email" maxlength="254" required :disabled="account.busy" /></label>
+      <label v-if="mode !== 'forgot'">{{ mode === 'reset' ? t('新密码') : t('密码') }}<input v-model="password" type="password" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" :minlength="mode === 'login' ? 1 : 8" maxlength="128" required :disabled="account.busy" /></label>
+      <label v-if="mode === 'reset'">{{ t('确认密码') }}<input v-model="confirmation" type="password" autocomplete="new-password" minlength="8" maxlength="128" required :disabled="account.busy" /></label>
+      <button class="btn btn-primary" :disabled="account.busy" type="submit">{{ account.busy ? t('请稍候…') : t(title) }}</button>
+      <div v-if="mode !== 'reset'" class="account-links"><button v-if="mode !== 'login'" class="text-link" type="button" @click="change('login')">{{ t('返回登录') }}</button><span v-else class="settings-hint">{{ t('账号由管理员创建') }}</span><button v-if="mode === 'login'" class="text-link" type="button" @click="change('forgot')">{{ t('忘记密码') }}</button></div>
     </form>
-    <p v-if="message" role="status" class="success-text">{{ message }}</p>
-    <p v-if="error || account.error" role="alert" class="error-text">{{ error || account.error }}</p>
+    <p v-if="message" role="status" class="success-text">{{ t(message) }}</p>
+    <p v-if="error || account.error" role="alert" class="error-text">{{ t(error) || t(account.error) }}</p>
   </section>
 </template>
 

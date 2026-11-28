@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed } from 'vue'
 import { sentenceParts } from '../domain/discovery-sentence'
 import { openExampleLookup } from '../stores/example-lookup'
@@ -8,7 +9,7 @@ const parts = computed(() => sentenceParts(props.text, ''))
 </script>
 
 <template>
-  <span class="example-sentence"><template v-for="(part, index) in parts" :key="index"><button v-if="part.lookup" type="button" class="example-word" :aria-label="`查询单词 ${part.lookup}`" @click.stop="openExampleLookup(part.lookup)">{{ part.text }}</button><template v-else>{{ part.text }}</template></template></span>
+  <span class="example-sentence"><template v-for="(part, index) in parts" :key="index"><button v-if="part.lookup" type="button" class="example-word" :aria-label="t('查询单词 {0}', part.lookup)" @click.stop="openExampleLookup(part.lookup)">{{ part.text }}</button><template v-else>{{ part.text }}</template></template></span>
 </template>
 
 <style scoped>

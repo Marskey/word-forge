@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../i18n'
+import LanguageSelect from '../components/LanguageSelect.vue'
 import { ref } from 'vue'
 import { audio } from '../adapters/audio'
 import AudioButton from '../components/AudioButton.vue'
@@ -29,7 +31,7 @@ function updateAudioLeadIn(event: Event) {
 </script>
 
 <template>
-  <div class="page-heading"><h1>数据与设置</h1></div>
+  <div class="page-heading"><h1>{{ t('数据与设置') }}</h1><LanguageSelect /></div>
   <CloudSettings />
   <DataTransfer />
   <LearningContentSettings />
@@ -37,26 +39,26 @@ function updateAudioLeadIn(event: Event) {
   <DictionaryDownloadSettings />
   <section class="panel settings-panel" aria-labelledby="pronunciation-settings-title">
     <div>
-      <h2 id="pronunciation-settings-title">音标与发音来源</h2>
+      <h2 id="pronunciation-settings-title">{{ t('音标与发音来源') }}</h2>
       <div class="settings-fields">
-        <label class="settings-rate">首选音标与录音来源<select :value="preferences.pronunciationSource" @change="updatePreferences({ pronunciationSource: ($event.target as HTMLSelectElement).value as Preferences['pronunciationSource'] })"><option value="wiktionary">Wiktionary · IPA</option><option value="merriam-webster">Merriam-Webster</option></select></label>
-        <label class="settings-rate">发音播放策略<select :value="preferences.audioMode" @change="updatePreferences({ audioMode: ($event.target as HTMLSelectElement).value as Preferences['audioMode'] })"><option value="prefer-recording">真人优先，可回退系统语音</option><option value="recording-only">仅真人录音，不回退</option><option value="tts">仅系统合成语音（en-US）</option></select></label>
+        <label class="settings-rate">{{ t('首选音标与录音来源') }}<select :value="preferences.pronunciationSource" @change="updatePreferences({ pronunciationSource: ($event.target as HTMLSelectElement).value as Preferences['pronunciationSource'] })"><option value="wiktionary">Wiktionary · IPA</option><option value="merriam-webster">Merriam-Webster</option></select></label>
+        <label class="settings-rate">{{ t('发音播放策略') }}<select :value="preferences.audioMode" @change="updatePreferences({ audioMode: ($event.target as HTMLSelectElement).value as Preferences['audioMode'] })"><option value="prefer-recording">{{ t('真人优先，可回退系统语音') }}</option><option value="recording-only">{{ t('仅真人录音，不回退') }}</option><option value="tts">{{ t('仅系统合成语音（en-US）') }}</option></select></label>
         <div>
-          <label class="settings-rate">录音缓冲（毫秒）<input type="number" min="0" :max="maxAudioLeadInMs" step="1" :value="preferences.audioLeadInMs" aria-describedby="audio-lead-in-hint" @change="updateAudioLeadIn" /></label>
-          <p id="audio-lead-in-hint" class="settings-hint">播放前的静音，0 表示关闭，默认 300 毫秒。</p>
+          <label class="settings-rate">{{ t('录音缓冲（毫秒）') }}<input type="number" min="0" :max="maxAudioLeadInMs" step="1" :value="preferences.audioLeadInMs" aria-describedby="audio-lead-in-hint" @change="updateAudioLeadIn" /></label>
+          <p id="audio-lead-in-hint" class="settings-hint">{{ t('播放前的静音，0 表示关闭，默认 300 毫秒。') }}</p>
         </div>
       </div>
-      <p v-if="preferencesMessage" role="status" class="success-text">{{ preferencesMessage }}</p>
+      <p v-if="preferencesMessage" role="status" class="success-text">{{ t(preferencesMessage) }}</p>
       <div class="settings-preview">
-        <label class="settings-rate">试听速度<select v-model.number="rate"><option :value="0.7">0.7× 慢速</option><option :value="1">1× 正常</option><option :value="1.2">1.2× 稍快</option></select></label>
-        <AudioButton v-if="preferences.audioMode !== 'recording-only'" text="meditate" :rate="rate" label="试听系统语音" />
-        <p v-else class="settings-hint">当前仅使用真人录音，请到单词详情试听。</p>
+        <label class="settings-rate">{{ t('试听速度') }}<select v-model.number="rate"><option :value="0.7">{{ t('0.7× 慢速') }}</option><option :value="1">{{ t('1× 正常') }}</option><option :value="1.2">{{ t('1.2× 稍快') }}</option></select></label>
+        <AudioButton v-if="preferences.audioMode !== 'recording-only'" text="meditate" :rate="rate" :label="t('试听系统语音')" />
+        <p v-else class="settings-hint">{{ t('当前仅使用真人录音，请到单词详情试听。') }}</p>
       </div>
-      <p v-if="preferences.audioMode !== 'recording-only' && !audio.available()" class="error-text">此浏览器不支持系统合成语音。</p>
+      <p v-if="preferences.audioMode !== 'recording-only' && !audio.available()" class="error-text">{{ t('此浏览器不支持系统合成语音。') }}</p>
     </div>
   </section>
   <AudioCacheSettings />
-  <p class="settings-hint">{{ library.cloud ? '词库和复习记录随账号同步；离线录音、显示与发音设置保存在此设备。' : '当前使用本机词库。登录后可上传并跨设备同步。' }}</p>
+  <p class="settings-hint">{{ library.cloud ? t('词库和复习记录随账号同步；离线录音、显示与发音设置保存在此设备。') : t('当前使用本机词库。登录后可上传并跨设备同步。') }}</p>
 </template>
 
 <style scoped>

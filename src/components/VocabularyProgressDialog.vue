@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onMounted, ref } from 'vue'
 import { useModalDialog } from '../composables/use-modal-dialog'
 import { useLibrary } from '../stores/library'
@@ -25,35 +26,35 @@ onMounted(showModal)
       @cancel.prevent="close" @close="emit('close')">
       <div class="vocabulary-dialog-layout">
         <header class="editor-header">
-          <h2 id="vocabulary-dialog-title">词族与各词掌握情况</h2>
-          <button type="button" class="icon-btn" aria-label="关闭" @click="close"><AppIcon name="close" /></button>
+          <h2 id="vocabulary-dialog-title">{{ t('词族与各词掌握情况') }}</h2>
+          <button type="button" class="icon-btn" :aria-label="t('关闭')" @click="close"><AppIcon name="close" /></button>
         </header>
-        <div ref="tabList" class="segmented vocabulary-tabs" role="tablist" aria-label="掌握情况"
+        <div ref="tabList" class="segmented vocabulary-tabs" role="tablist" :aria-label="t('掌握情况')"
           @keydown.left.prevent="focusTab(selected === 0 ? 1 : 0)" @keydown.right.prevent="focusTab(selected === 0 ? 1 : 0)"
           @keydown.home.prevent="focusTab(0)" @keydown.end.prevent="focusTab(1)">
           <button v-for="(tab, index) in tabs" :id="`vocabulary-tab-${tab.id}`" :key="tab.id" type="button" role="tab"
             :aria-controls="`vocabulary-panel-${tab.id}`" :aria-selected="selected === index" :tabindex="selected === index ? 0 : -1"
-            :class="{ selected: selected === index }" @click="selected = index">{{ tab.label }}</button>
+            :class="{ selected: selected === index }" @click="selected = index">{{ t(tab.label) }}</button>
         </div>
         <div v-show="selected === 0" id="vocabulary-panel-all" class="vocabulary-panel" role="tabpanel" aria-labelledby="vocabulary-tab-all" tabindex="0">
-          <p v-if="!store.vocabulary.familyCount" class="muted text-sm">暂无词族</p>
-          <section v-for="family in store.vocabulary.families" :key="family.key" class="vocabulary-family" :aria-label="`词族 ${family.key}`">
+          <p v-if="!store.vocabulary.familyCount" class="muted text-sm">{{ t('暂无词族') }}</p>
+          <section v-for="family in store.vocabulary.families" :key="family.key" class="vocabulary-family" :aria-label="t('词族 {0}', family.key)">
             <h3 lang="en">{{ family.key }}</h3>
-            <p class="settings-hint">{{ family.members.length }} 个已收藏词条 · 已学 {{ family.learned }} · 长期掌握 {{ family.mastered }}</p>
+            <p class="settings-hint">{{ t('{0} 个已收藏词条 · 已学 {1} · 长期掌握 {2}', family.members.length, family.learned, family.mastered) }}</p>
             <div class="vocabulary-members">
               <RouterLink v-for="member in family.members" :key="member.word.id" :to="`/words/${member.word.id}`">
                 <span lang="en">{{ member.word.lemma }}</span>
-                <small :class="{ mastered: member.mastered }">{{ member.mastered ? '长期掌握' : member.learned ? '学习中' : '未学习' }}</small>
-                <small v-if="member.word.archivedAt">已归档</small>
+                <small :class="{ mastered: member.mastered }">{{ member.mastered ? t('长期掌握') : member.learned ? t('学习中') : t('未学习') }}</small>
+                <small v-if="member.word.archivedAt">{{ t('已归档') }}</small>
               </RouterLink>
             </div>
           </section>
         </div>
         <div v-show="selected === 1" id="vocabulary-panel-mastered" class="vocabulary-panel" role="tabpanel" aria-labelledby="vocabulary-tab-mastered" tabindex="0">
-          <p v-if="!store.vocabulary.mastered" class="muted text-sm">暂无长期掌握的单词</p>
+          <p v-if="!store.vocabulary.mastered" class="muted text-sm">{{ t('暂无长期掌握的单词') }}</p>
           <div v-else class="vocabulary-members">
             <RouterLink v-for="word in store.vocabulary.masteredWords" :key="word.id" :to="`/words/${word.id}`">
-              <span lang="en">{{ word.lemma }}</span><small v-if="word.archivedAt">已归档</small>
+              <span lang="en">{{ word.lemma }}</span><small v-if="word.archivedAt">{{ t('已归档') }}</small>
             </RouterLink>
           </div>
         </div>

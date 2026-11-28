@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLibrary } from '../stores/library'
@@ -58,7 +59,7 @@ async function archive() {
   catch (e) { error.value = e instanceof Error ? e.message : '操作失败，请重试。' }
 }
 async function remove() {
-  if (!word.value || !confirm(`永久删除“${word.value.lemma}”及其所有复习记录？此操作无法撤销，建议先导出备份。`)) return
+  if (!word.value || !confirm(t('永久删除“{0}”及其所有复习记录？此操作无法撤销，建议先导出备份。', word.value.lemma))) return
   error.value = ''
   try { await store.deleteWord(word.value.id); await router.push('/words'); store.notice = '单词及相关学习记录已删除。' }
   catch (e) { error.value = e instanceof Error ? e.message : '删除失败，请重试。' }
@@ -66,18 +67,18 @@ async function remove() {
 </script>
 
 <template>
-  <RouterLink to="/words" class="text-link back-link"><AppIcon name="back" :size="17" />返回词库</RouterLink>
-  <div v-if="!word" class="empty-state panel"><h1>这个单词已不在词库中</h1><RouterLink to="/words" class="btn btn-primary">返回词库</RouterLink></div>
-  <template v-else><section class="panel detail-panel"><div class="detail-word-top"><div><span v-if="word.archivedAt" class="tiny-badge">已归档</span><h1 lang="en">{{ word.lemma }}</h1><p v-if="word.phonetic" class="detail-phonetic">{{ word.phonetic }}<small class="block mt-2 text-xs">{{ word.enrichment?.sources.phonetic ? phoneticLabel(word) : '手动标注' }}</small></p></div><button class="btn btn-outline" @click="editing = true"><AppIcon name="edit" :size="17" />编辑单词</button></div><AudioButton :text="word.lemma" :pronunciation="pronunciationFor(word)" />
+  <RouterLink to="/words" class="text-link back-link"><AppIcon name="back" :size="17" />{{ t('返回词库') }}</RouterLink>
+  <div v-if="!word" class="empty-state panel"><h1>{{ t('这个单词已不在词库中') }}</h1><RouterLink to="/words" class="btn btn-primary">{{ t('返回词库') }}</RouterLink></div>
+  <template v-else><section class="panel detail-panel"><div class="detail-word-top"><div><span v-if="word.archivedAt" class="tiny-badge">{{ t('已归档') }}</span><h1 lang="en">{{ word.lemma }}</h1><p v-if="word.phonetic" class="detail-phonetic">{{ word.phonetic }}<small class="block mt-2 text-xs">{{ word.enrichment?.sources.phonetic ? phoneticLabel(word, t) : t('手动标注') }}</small></p></div><button class="btn btn-outline" @click="editing = true"><AppIcon name="edit" :size="17" />{{ t('编辑单词') }}</button></div><AudioButton :text="word.lemma" :pronunciation="pronunciationFor(word)" />
     <WordFrequency :lemma="word.lemma" :enrichment="word.enrichment" />
     <div v-if="pronunciationFor(word)?.source !== 'merriam-webster'" class="my-3">
-      <button class="btn btn-outline" :disabled="switchingSource || store.saving" @click="switchToMw">{{ switchingSource ? '正在查询 MW 配套读音…' : '换用 MW 音标与真人录音' }}</button>
+      <button class="btn btn-outline" :disabled="switchingSource || store.saving" @click="switchToMw">{{ switchingSource ? t('正在查询 MW 配套读音…') : t('换用 MW 音标与真人录音') }}</button>
     </div>
-    <p v-if="sourceError" role="alert" class="error-text">{{ sourceError }}</p>
-    <AudioDownload :word="word.lemma" :pronunciation="pronunciationFor(word)" /><div v-if="sensesFor(word).some(sense => !sense.definition.trim() || !sense.exampleText.trim())" class="lookup-message"><span>学习内容待补全：{{ [!word.definition.trim() ? '英文解释' : '', !word.exampleText.trim() ? '英文例句' : ''].filter(Boolean).join('、') }}</span><button class="text-link" @click="editing = true">重新查词补全</button></div><SenseContent :key="word.id + word.updatedAt" :word="word" /><div class="flex flex-wrap items-center gap-2"><span v-for="tag in word.tags" :key="tag" class="tag">{{ tag }}</span></div></section>
+    <p v-if="sourceError" role="alert" class="error-text">{{ t(sourceError) }}</p>
+    <AudioDownload :word="word.lemma" :pronunciation="pronunciationFor(word)" /><div v-if="sensesFor(word).some(sense => !sense.definition.trim() || !sense.exampleText.trim())" class="lookup-message"><span>{{ t('学习内容待补全：{0}', [!word.definition.trim() ? t('英文解释') : '', !word.exampleText.trim() ? t('英文例句') : ''].filter(Boolean).join(t('、'))) }}</span><button class="text-link" @click="editing = true">{{ t('重新查词补全') }}</button></div><SenseContent :key="word.id + word.updatedAt" :word="word" /><div class="flex flex-wrap items-center gap-2"><span v-for="tag in word.tags" :key="tag" class="tag">{{ tag }}</span></div></section>
     <WordFamily :key="word.id" :word="word" class="panel mt-5 p-5" />
-    <section class="card-schedules"><h2>复习进度</h2><div class="mode-grid"><article v-for="card in cards" :key="card.id" class="panel schedule-card"><div class="section-title"><h3>{{ modeLabels[card.cardType] }}</h3><span class="tiny-badge">{{ stageLabels[card.stage] }}</span></div><dl><div><dt>上次复习</dt><dd>{{ formatDate(card.lastReviewAt) }}</dd></div><div><dt>下次复习</dt><dd>{{ word.archivedAt ? '已暂停' : formatDate(card.dueAt) }}</dd></div><div><dt>累计复习</dt><dd>{{ card.reviewCount }} 次</dd></div></dl></article></div></section>
-    <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div><div class="detail-actions"><button class="btn btn-outline" :disabled="store.saving" @click="archive"><AppIcon name="archive" :size="17" />{{ word.archivedAt ? '恢复到词库' : '归档，暂停复习' }}</button><button class="btn btn-danger-ghost" :disabled="store.saving" @click="remove"><AppIcon name="trash" :size="17" />永久删除</button></div>
+    <section class="card-schedules"><h2>{{ t('复习进度') }}</h2><div class="mode-grid"><article v-for="card in cards" :key="card.id" class="panel schedule-card"><div class="section-title"><h3>{{ t(modeLabels[card.cardType]) }}</h3><span class="tiny-badge">{{ t(stageLabels[card.stage]) }}</span></div><dl><div><dt>{{ t('上次复习') }}</dt><dd>{{ formatDate(card.lastReviewAt) }}</dd></div><div><dt>{{ t('下次复习') }}</dt><dd>{{ word.archivedAt ? t('已暂停') : formatDate(card.dueAt) }}</dd></div><div><dt>{{ t('累计复习') }}</dt><dd>{{ t('{0} 次', card.reviewCount) }}</dd></div></dl></article></div></section>
+    <div v-if="error" class="alert alert-error" role="alert">{{ t(error) }}</div><div class="detail-actions"><button class="btn btn-outline" :disabled="store.saving" @click="archive"><AppIcon name="archive" :size="17" />{{ word.archivedAt ? t('恢复到词库') : t('归档，暂停复习') }}</button><button class="btn btn-danger-ghost" :disabled="store.saving" @click="remove"><AppIcon name="trash" :size="17" />{{ t('永久删除') }}</button></div>
     <WordEditor v-if="editing" :word="word" @close="editing = false" @saved="editing = false" />
   </template>
 </template>

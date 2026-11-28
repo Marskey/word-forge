@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { nextTick, ref, useId } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { useModalDialog } from '../composables/use-modal-dialog'
@@ -46,41 +47,41 @@ function closed() { opened.value = false; trigger.value?.focus({ preventScroll: 
 </script>
 
 <template>
-  <button ref="trigger" type="button" class="icon-btn pronunciation-help-trigger" aria-label="帮助" title="帮助" aria-haspopup="dialog" @click="open"><AppIcon name="help" :size="18" /></button>
+  <button ref="trigger" type="button" class="icon-btn pronunciation-help-trigger" :aria-label="t('帮助')" :title="t('帮助')" aria-haspopup="dialog" @click="open"><AppIcon name="help" :size="18" /></button>
   <Teleport to="body">
   <dialog ref="dialog" class="word-dialog pronunciation-help-dialog" :aria-labelledby="titleId" @cancel.stop.prevent="close" @close="closed">
     <div v-if="opened" class="pronunciation-help-layout">
-      <div class="pronunciation-help-heading"><h2 :id="titleId">帮助</h2><button type="button" class="icon-btn" aria-label="关闭" autofocus @click="close"><AppIcon name="close" /></button></div>
+      <div class="pronunciation-help-heading"><h2 :id="titleId">{{ t('帮助') }}</h2><button type="button" class="icon-btn" :aria-label="t('关闭')" autofocus @click="close"><AppIcon name="close" /></button></div>
       <div class="pronunciation-help-content">
-      <h3>音标与发音</h3>
-      <p>先看词条标注的体系，再对照例词理解声音。MW Collegiate / Intermediate 使用 MW 标注，MW Learners 和本应用的 Wiktionary 使用 IPA。</p>
-      <p class="settings-hint">你提供的 PDF 使用 NOAD 重拼体系，并非 MW 专用音标表。下表将它们分列，方便对照；不会转换或更改词条已保存的音标与录音。</p>
-      <section aria-label="音标符号对照">
-        <h3>常用元音</h3>
-        <div class="pronunciation-help-table"><table><caption>美式常见读音对照（例词仅作声音提示）</caption><thead><tr><th scope="col">MW</th><th scope="col">NOAD / PDF</th><th scope="col">IPA</th><th scope="col">例词 / 位置</th></tr></thead><tbody><tr v-for="(row, index) in vowels" :key="index"><td v-for="(cell, column) in row" :key="column" :class="{ 'guide-symbol': column < 3 }">{{ cell }}</td></tr></tbody></table></div>
-        <p class="settings-hint">重拼体系的 ə 可对应不同读音：about 的非重读元音与 mother 的重读元音，在 IPA 中通常分别写作 /ə/ 和 /ʌ/。部分口音合并 lot 与 thought 的元音；带 r 的读音还会受口音影响。IPA 长度符号的使用也可能不同，应以同一词条的标注与录音为准。</p>
-        <h3>容易混淆的辅音</h3>
-        <div class="pronunciation-help-table"><table><caption>相似符号在不同体系中的区别</caption><thead><tr><th scope="col">MW</th><th scope="col">NOAD / PDF</th><th scope="col">IPA</th><th scope="col">例词</th></tr></thead><tbody><tr v-for="(row, index) in consonants" :key="index"><td v-for="(cell, column) in row" :key="column" :class="{ 'guide-symbol': column < 3 }">{{ cell }}</td></tr></tbody></table></div>
-        <p>清音 th 不振动声带，浊音 t͟h 振动声带。PDF 里的两种 TH 还依赖原文排版区分；提取成纯文本后可能看起来一样。</p>
-        <p class="settings-hint">其他常见辅音 b、d、f、g、h、k、l、m、n、p、r、s、t、v、w、z 可参考 big、dog、free、get、her、kettle、lap、main、need、put、run、sit、top、very、wait、zipper。美式 r 在 IPA 中也常写作 /ɹ/。</p>
+      <h3>{{ t('音标与发音') }}</h3>
+      <p>{{ t('先看词条标注的体系，再对照例词理解声音。MW Collegiate / Intermediate 使用 MW 标注，MW Learners 和本应用的 Wiktionary 使用 IPA。') }}</p>
+      <p class="settings-hint">{{ t('你提供的 PDF 使用 NOAD 重拼体系，并非 MW 专用音标表。下表将它们分列，方便对照；不会转换或更改词条已保存的音标与录音。') }}</p>
+      <section :aria-label="t('音标符号对照')">
+        <h3>{{ t('常用元音') }}</h3>
+        <div class="pronunciation-help-table"><table><caption>{{ t('美式常见读音对照（例词仅作声音提示）') }}</caption><thead><tr><th scope="col">MW</th><th scope="col">NOAD / PDF</th><th scope="col">IPA</th><th scope="col">{{ t('例词 / 位置') }}</th></tr></thead><tbody><tr v-for="(row, index) in vowels" :key="index"><td v-for="(cell, column) in row" :key="column" :class="{ 'guide-symbol': column < 3 }">{{ t(cell) }}</td></tr></tbody></table></div>
+        <p class="settings-hint">{{ t('重拼体系的 ə 可对应不同读音：about 的非重读元音与 mother 的重读元音，在 IPA 中通常分别写作 /ə/ 和 /ʌ/。部分口音合并 lot 与 thought 的元音；带 r 的读音还会受口音影响。IPA 长度符号的使用也可能不同，应以同一词条的标注与录音为准。') }}</p>
+        <h3>{{ t('容易混淆的辅音') }}</h3>
+        <div class="pronunciation-help-table"><table><caption>{{ t('相似符号在不同体系中的区别') }}</caption><thead><tr><th scope="col">MW</th><th scope="col">NOAD / PDF</th><th scope="col">IPA</th><th scope="col">{{ t('例词') }}</th></tr></thead><tbody><tr v-for="(row, index) in consonants" :key="index"><td v-for="(cell, column) in row" :key="column" :class="{ 'guide-symbol': column < 3 }">{{ t(cell) }}</td></tr></tbody></table></div>
+        <p>{{ t('清音 th 不振动声带，浊音 t͟h 振动声带。PDF 里的两种 TH 还依赖原文排版区分；提取成纯文本后可能看起来一样。') }}</p>
+        <p class="settings-hint">{{ t('其他常见辅音 b、d、f、g、h、k、l、m、n、p、r、s、t、v、w、z 可参考 big、dog、free、get、her、kettle、lap、main、need、put、run、sit、top、very、wait、zipper。美式 r 在 IPA 中也常写作 /ɹ/。') }}</p>
       </section>
-      <section aria-label="重音与读音变体">
-        <h3>重音、分节和变体怎么看</h3>
+      <section :aria-label="t('重音与读音变体')">
+        <h3>{{ t('重音、分节和变体怎么看') }}</h3>
         <ul>
-          <li><span class="guide-symbol">ˈ</span> 主重音：后面的音节读得最突出；<span class="guide-symbol">ˌ</span> 次重音：比主重音弱。PDF 也用高、低位置的短竖线表示。</li>
-          <li>例如 MW 的 <span class="guide-symbol">ˈme-də-ˌtāt</span>：meditate 的主重音在第一节，末节有次重音；连字符用于帮助分节，不是要读出的声音。</li>
-          <li>括号内的音可能省略，例如 PDF 的 sandwich 中 <span class="guide-symbol">(d)</span>。分号可分隔不同读音。</li>
-          <li>PDF 中部分变体或派生词只写变化部分，用连字符代替其余部分；需要回看原词完整标注，不能把缩写当作一个完整单词来读。</li>
+          <li><span class="guide-symbol">ˈ</span> {{ t('主重音：后面的音节读得最突出；') }}<span class="guide-symbol">ˌ</span> {{ t('次重音：比主重音弱。PDF 也用高、低位置的短竖线表示。') }}</li>
+          <li>{{ t('例如 MW 的') }} <span class="guide-symbol">ˈme-də-ˌtāt</span>{{ t('：meditate 的主重音在第一节，末节有次重音；连字符用于帮助分节，不是要读出的声音。') }}</li>
+          <li>{{ t('括号内的音可能省略，例如 PDF 的 sandwich 中') }} <span class="guide-symbol">(d)</span>{{ t('。分号可分隔不同读音。') }}</li>
+          <li>{{ t('PDF 中部分变体或派生词只写变化部分，用连字符代替其余部分；需要回看原词完整标注，不能把缩写当作一个完整单词来读。') }}</li>
         </ul>
       </section>
-      <section aria-label="发音参考资料">
-        <h3>参考资料与原文</h3>
-        <p><a class="text-link" href="/help/noad-pronunciation.pdf" target="_blank" rel="noopener noreferrer">查看你提供的 NOAD 原始 PDF（11 页）↗</a></p>
-        <p class="settings-hint">发音部分在第 1–6 页；后续为词典缩写。KH、鼻化 N、œ 等外来语标记见原文。网页是中文速查说明，原 PDF 保留排版细节。</p>
-        <p><a class="text-link" href="https://www.merriam-webster.com/help/pronunciation-key" target="_blank" rel="noopener noreferrer">Merriam-Webster 官方发音表 ↗</a></p>
-        <p class="settings-hint">单词发音可在单词详情中播放，以界面显示的实际音频来源为准。</p>
+      <section :aria-label="t('发音参考资料')">
+        <h3>{{ t('参考资料与原文') }}</h3>
+        <p><a class="text-link" href="/help/noad-pronunciation.pdf" target="_blank" rel="noopener noreferrer">{{ t('查看你提供的 NOAD 原始 PDF（11 页）↗') }}</a></p>
+        <p class="settings-hint">{{ t('发音部分在第 1–6 页；后续为词典缩写。KH、鼻化 N、œ 等外来语标记见原文。网页是中文速查说明，原 PDF 保留排版细节。') }}</p>
+        <p><a class="text-link" href="https://www.merriam-webster.com/help/pronunciation-key" target="_blank" rel="noopener noreferrer">{{ t('Merriam-Webster 官方发音表 ↗') }}</a></p>
+        <p class="settings-hint">{{ t('单词发音可在单词详情中播放，以界面显示的实际音频来源为准。') }}</p>
       </section>
-      <button type="button" class="btn btn-primary" @click="close">关闭帮助</button>
+      <button type="button" class="btn btn-primary" @click="close">{{ t('关闭帮助') }}</button>
       </div>
     </div>
   </dialog>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { shuffleOxford, type OxfordDataset, type OxfordWord } from '../domain/oxford'
@@ -346,33 +347,33 @@ onBeforeUnmount(() => { alive = false; resetGesture(); resetTranslation(); windo
 </script>
 
 <template>
-  <h1 class="sr-only">发现单词</h1>
-  <p v-if="ignoreError" class="alert alert-error" role="alert">{{ ignoreError }}</p>
-  <p v-if="loading" class="panel loading-state" role="status">正在读取本地词表与例句…</p>
-  <div v-else-if="error" class="alert alert-error" role="alert">{{ error }}<button class="btn btn-soft" @click="load(true)">重新读取</button></div>
-  <section v-else-if="!current" class="panel oxford-empty"><h2>当前范围没有可抽取的单词</h2><RouterLink v-if="level !== 'all' || onlyNew" to="/settings#discover-settings" class="btn btn-outline">调整选词设置</RouterLink></section>
-  <section v-else ref="deckElement" class="oxford-deck" :data-lemma="current.lemma" :data-side="flipped ? 'translation' : 'english'" tabindex="0" aria-label="Oxford 单词卡" @wheel="wheel" @pointerdown="pointerStart" @pointermove="pointerMove" @pointerup="pointerEnd" @pointercancel="pointerCancel" @lostpointercapture="pointerCancel" @keydown="keydown">
+  <h1 class="sr-only">{{ t('发现单词') }}</h1>
+  <p v-if="ignoreError" class="alert alert-error" role="alert">{{ t(ignoreError) }}</p>
+  <p v-if="loading" class="panel loading-state" role="status">{{ t('正在读取本地词表与例句…') }}</p>
+  <div v-else-if="error" class="alert alert-error" role="alert">{{ t(error) }}<button class="btn btn-soft" @click="load(true)">{{ t('重新读取') }}</button></div>
+  <section v-else-if="!current" class="panel oxford-empty"><h2>{{ t('当前范围没有可抽取的单词') }}</h2><RouterLink v-if="level !== 'all' || onlyNew" to="/settings#discover-settings" class="btn btn-outline">{{ t('调整选词设置') }}</RouterLink></section>
+  <section v-else ref="deckElement" class="oxford-deck" :data-lemma="current.lemma" :data-side="flipped ? 'translation' : 'english'" tabindex="0" :aria-label="t('Oxford 单词卡')" @wheel="wheel" @pointerdown="pointerStart" @pointermove="pointerMove" @pointerup="pointerEnd" @pointercancel="pointerCancel" @lostpointercapture="pointerCancel" @keydown="keydown">
     <div v-if="deck.length > 2" class="panel oxford-stack-layer oxford-stack-far" aria-hidden="true"></div>
     <div v-if="deck.length > 1" class="panel oxford-stack-layer oxford-stack-near" aria-hidden="true"></div>
     <Transition :name="slideDirection > 0 ? 'oxford-next' : 'oxford-previous'" enter-active-class="oxford-slide-active" leave-active-class="oxford-slide-active oxford-slide-leaving" @before-leave="leaveCard">
       <div :key="`${current.lemma}:${example?.text}`" class="oxford-flip">
         <div class="oxford-surface" :style="{ transform: `rotateY(${flipAngle}deg)` }">
           <div v-for="side in ['front', 'back']" :key="side" class="panel oxford-face" :class="`oxford-${side}`" :inert="(side === 'back') !== flipped" :aria-hidden="(side === 'back') !== flipped">
-            <div class="oxford-position"><div class="oxford-card-actions"><span v-if="saved">{{ saved.archivedAt ? '已归档' : '已收藏' }}</span><button type="button" class="text-link" :aria-pressed="side === 'back'" @click="flip()">{{ side === 'back' ? '查看原文' : 'AI 翻译' }}</button><button class="text-link" @click="ignoreCurrent">忽略此词</button></div></div>
+            <div class="oxford-position"><div class="oxford-card-actions"><span v-if="saved">{{ saved.archivedAt ? t('已归档') : t('已收藏') }}</span><button type="button" class="text-link" :aria-pressed="side === 'back'" @click="flip()">{{ side === 'back' ? t('查看原文') : t('AI 翻译') }}</button><button class="text-link" @click="ignoreCurrent">{{ t('忽略此词') }}</button></div></div>
             <div v-if="side === 'front'" class="oxford-face-content">
               <template v-if="example">
-                <p class="oxford-sentence" data-testid="oxford-sentence" lang="en"><template v-for="(part, partIndex) in example.parts" :key="partIndex"><button v-if="part.lookup" type="button" class="sentence-word" :class="{ 'target-word': part.target }" :aria-label="`查询单词 ${part.lookup}`" @click="openLookup(part.lookup)">{{ part.text }}</button><span v-else>{{ part.text }}</span></template></p>
+                <p class="oxford-sentence" data-testid="oxford-sentence" lang="en"><template v-for="(part, partIndex) in example.parts" :key="partIndex"><button v-if="part.lookup" type="button" class="sentence-word" :class="{ 'target-word': part.target }" :aria-label="t('查询单词 {0}', part.lookup)" @click="openLookup(part.lookup)">{{ part.text }}</button><span v-else>{{ part.text }}</span></template></p>
               </template>
             </div>
             <div v-else class="oxford-face-content" :aria-busy="translating" aria-live="polite">
-              <p v-if="translating" class="oxford-translation-status" role="status">正在翻译…</p>
+              <p v-if="translating" class="oxford-translation-status" role="status">{{ t('正在翻译…') }}</p>
               <template v-else-if="translationError">
-                <p class="oxford-translation-error" role="alert">{{ translationError }}</p>
-                <button type="button" class="btn btn-soft" @click="translate">重新翻译</button>
+                <p class="oxford-translation-error" role="alert">{{ t(translationError) }}</p>
+                <button type="button" class="btn btn-soft" @click="translate">{{ t('重新翻译') }}</button>
               </template>
               <template v-else-if="translation">
                 <p class="oxford-translation" data-testid="oxford-translation" lang="zh-CN">{{ translation }}</p>
-                <span class="oxford-translation-credit">AI 翻译</span>
+                <span class="oxford-translation-credit">{{ t('AI 翻译') }}</span>
               </template>
             </div>
           </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Word } from '../domain/models'
 import type { ContentField, HeadwordSuggestion, LookupEntry, LookupResult, LookupSnapshot, WordEnrichment, PronunciationChoice, WordSense } from '../domain/content'
@@ -84,7 +85,7 @@ const dialog = ref<HTMLDialogElement>()
 const { showModal, close } = useModalDialog(dialog)
 const first = ref<HTMLInputElement>()
 const duplicate = computed(() => store.data.words.find(w => w.lemma === normalizeLemma(lemma.value) && w.id !== props.word?.id))
-const missingContent = computed(() => [!definition.value.trim() ? '英文解释' : '', !exampleText.value.trim() ? '英文例句' : '', ...extraSenses.value.flatMap((sense, index) => [!sense.definition.trim() ? `词义 ${index + 2} 英文解释` : '', !sense.exampleText.trim() ? `词义 ${index + 2} 英文例句` : ''])].filter(Boolean))
+const missingContent = computed(() => [!definition.value.trim() ? t('英文解释') : '', !exampleText.value.trim() ? t('英文例句') : '', ...extraSenses.value.flatMap((sense, index) => [!sense.definition.trim() ? t('词义 {0} 英文解释', index + 2) : '', !sense.exampleText.trim() ? t('词义 {0} 英文例句', index + 2) : ''])].filter(Boolean))
 const hasLegacyTranslations = computed(() => [currentSense(), ...extraSenses.value].some(sense => senseTextFields.some(field => isLegacyTranslation(sense, field))))
 const editorSenses = computed(() => [currentSense(), ...extraSenses.value])
 const needsCompletion = computed(() => editorSenses.value.some(needsAiAssistance))
@@ -99,7 +100,7 @@ const aiDisabledReason = computed(() => {
   return ''
 })
 const pronunciation = computed(() => pronunciationFor({ lemma: normalizeLemma(lemma.value), phonetic: phonetic.value, enrichment: enrichment.value }))
-const phoneticSourceLabel = computed(() => phoneticLabel({ lemma: normalizeLemma(lemma.value), phonetic: phonetic.value, enrichment: enrichment.value }))
+const phoneticSourceLabel = computed(() => phoneticLabel({ lemma: normalizeLemma(lemma.value), phonetic: phonetic.value, enrichment: enrichment.value }, t))
 let previousFocus: HTMLElement | null = null
 let timer: ReturnType<typeof setTimeout> | undefined
 let controller: AbortController | undefined
@@ -184,7 +185,7 @@ async function completeWithAi() {
     const primary = groupSenses(merged).visible[0]?.sense
     if (primary) { applySense(primary); extraSenses.value = merged.filter(sense => sense.id !== primary.id) }
     aiStatus.value = filled || prioritized
-      ? `${[filled ? `已补全 ${filled} 个字段` : '', prioritized ? `已评估 ${prioritized} 个词义的学习优先级` : ''].filter(Boolean).join('，')}，请核对内容并${props.word ? '保存修改' : '添加到词库'}。`
+      ? t('{0}，请核对内容并{1}。', [filled ? t('已补全 {0} 个字段', filled) : '', prioritized ? t('已评估 {0} 个词义的学习优先级', prioritized) : ''].filter(Boolean).join(t('，')), props.word ? t('保存修改') : t('添加到词库'))
       : '本次未补入新内容。缺失字段仍未补齐；已有内容和你的修改已保留，可重试或手动填写。'
   } catch (e) {
     if (!pending.signal.aborted && requestId === generation) {
@@ -394,7 +395,7 @@ async function save(allowIncomplete = false) {
   if (saving.value || loading.value || pronunciationLoading.value || aiBusy.value) return
   if (!detailsVisible.value) { await lookup(); return }
   if (!allowIncomplete && missingContent.value.length) {
-    error.value = `还缺${missingContent.value.join('和')}。请重新查词或补全；暂时查不到时可选择“先收藏，稍后补全”。`
+    error.value = t('还缺{0}。请重新查词或补全；暂时查不到时可选择“先收藏，稍后补全”。', missingContent.value.join(t('和')))
     return
   }
   saving.value = true
@@ -413,76 +414,76 @@ async function save(allowIncomplete = false) {
   <dialog ref="dialog" class="word-dialog" :class="{ 'word-dialog-expanded': detailsVisible }" aria-labelledby="editor-title" @cancel.prevent="!saving && emit('close')">
     <form class="editor-form" @submit.prevent="save()">
       <header class="editor-header">
-        <h2 id="editor-title">{{ word ? '编辑单词' : '添加单词' }}</h2>
-        <button type="button" class="icon-btn" aria-label="关闭" :disabled="saving" @click="emit('close')"><AppIcon name="close" /></button>
+        <h2 id="editor-title">{{ word ? t('编辑单词') : t('添加单词') }}</h2>
+        <button type="button" class="icon-btn" :aria-label="t('关闭')" :disabled="saving" @click="emit('close')"><AppIcon name="close" /></button>
       </header>
       <div class="editor-body">
         <div class="editor-word-fields" :class="{ 'editor-field-grid': detailsVisible }">
-          <label class="editor-word-field">英文单词 <span class="required">*</span><input ref="first" v-model="lemma" required maxlength="100" autocomplete="off" autocapitalize="none" autocorrect="off" :spellcheck="false" placeholder="例如 meditate，输入后自动查词" lang="en" @compositionstart="composing = true; cancelLookup()" @compositionend="composing = false" @keydown.enter.prevent="!composing && (detailsVisible ? save() : lookup())" /></label>
-          <label v-if="detailsVisible">词性（Part of Speech）<input v-model="partOfSpeech" maxlength="80" placeholder="例如 verb、adjective、noun" lang="en" /></label>
+          <label class="editor-word-field">{{ t('英文单词') }} <span class="required">*</span><input ref="first" v-model="lemma" required maxlength="100" autocomplete="off" autocapitalize="none" autocorrect="off" :spellcheck="false" :placeholder="t('例如 meditate，输入后自动查词')" lang="en" @compositionstart="composing = true; cancelLookup()" @compositionend="composing = false" @keydown.enter.prevent="!composing && (detailsVisible ? save() : lookup())" /></label>
+          <label v-if="detailsVisible">{{ t('词性（Part of Speech）') }}<input v-model="partOfSpeech" maxlength="80" :placeholder="t('例如 verb、adjective、noun')" lang="en" /></label>
         </div>
-        <p v-if="duplicate" class="error-text">此单词已在词库中{{ duplicate.archivedAt ? '（已归档）' : '' }}，请编辑已有单词。</p>
+        <p v-if="duplicate" class="error-text">{{ t('此单词已在词库中{0}，请编辑已有单词。', duplicate.archivedAt ? t('（已归档）') : '') }}</p>
         <WordFrequency :lemma="normalizeLemma(lemma)" :enrichment="enrichment" />
         <HeadwordSuggestions :headwords="headwords" :disabled="loading || pronunciationLoading || saving" @select="lookupHeadword" />
         <div class="editor-pronunciation" :class="{ 'editor-field-grid': detailsVisible }">
           <PronunciationPicker :lemma="lemma" :current="pronunciation" :revision="phoneticRevision" :result="pronunciationResult" :automatic="!word && !manual && !headwords.length && (entries.length > 0 || !!pronunciationResult || !!enrichment?.wordForms?.length || enrichment?.sources.definition?.name === 'DeepSeek AI 生成')" :allow-automatic-reference="!word && phoneticRevision === 0" :ai-reference="enrichment?.sources.phonetic?.name === 'DeepSeek AI 生成'" @source="selectPronunciationSource" @apply="applyPronunciation" @reference="applyPhoneticReference" @busy="pronunciationLoading = $event" @headword="lookupHeadword" />
           <div v-if="detailsVisible" class="editor-pronunciation-value">
-            <label>发音标注 <span class="optional">{{ phoneticSourceLabel }}</span><input v-model="phonetic" maxlength="200" placeholder="有可用音标时自动填入" @input="edited('phonetic')" /><ContentCredit :credit="enrichment?.sources.phonetic" /></label>
-            <AudioButton v-if="enrichment" :text="normalizeLemma(lemma)" :pronunciation="pronunciation" label="试听发音" />
+            <label>{{ t('发音标注') }} <span class="optional">{{ phoneticSourceLabel }}</span><input v-model="phonetic" maxlength="200" :placeholder="t('有可用音标时自动填入')" @input="edited('phonetic')" /><ContentCredit :credit="enrichment?.sources.phonetic" /></label>
+            <AudioButton v-if="enrichment" :text="normalizeLemma(lemma)" :pronunciation="pronunciation" :label="t('试听发音')" />
           </div>
         </div>
-        <div v-if="loading" role="status" class="lookup-status"><span class="lookup-spinner" />正在查找释义、音标和例句…</div>
+        <div v-if="loading" role="status" class="lookup-status"><span class="lookup-spinner" />{{ t('正在查找释义、音标和例句…') }}</div>
         <div class="editor-tools">
           <div class="ai-completion">
-            <button type="button" class="btn btn-soft" :disabled="!!aiDisabledReason" @click="completeWithAi">{{ aiDisabledReason || (hasLegacyTranslations ? 'DeepSeek 重新翻译' : priorityOnly ? 'DeepSeek 评估学习优先级' : 'DeepSeek 补全缺失内容') }}</button>
-            <span v-if="aiStatus" role="status" class="settings-hint">{{ aiStatus }}</span>
+            <button type="button" class="btn btn-soft" :disabled="!!aiDisabledReason" @click="completeWithAi">{{ t(aiDisabledReason) || (hasLegacyTranslations ? t('DeepSeek 重新翻译') : priorityOnly ? t('DeepSeek 评估学习优先级') : t('DeepSeek 补全缺失内容')) }}</button>
+            <span v-if="aiStatus" role="status" class="settings-hint">{{ t(aiStatus) }}</span>
           </div>
-          <button v-if="detailsVisible" type="button" class="text-link editor-lookup-again" :disabled="loading || !!duplicate" @click="lookup"><AppIcon name="search" :size="14" />重新查词</button>
+          <button v-if="detailsVisible" type="button" class="text-link editor-lookup-again" :disabled="loading || !!duplicate" @click="lookup"><AppIcon name="search" :size="14" />{{ t('重新查词') }}</button>
         </div>
-        <p v-if="aiError" role="alert" class="error-text">{{ aiError }}</p>
-        <div v-if="lookupError" role="alert" class="lookup-message"><span>{{ lookupError }}</span><button type="button" class="text-link" :disabled="loading" @click="lookup">重新查询</button><button type="button" class="text-link" @click="manualMode">手动填写</button></div>
-        <label v-if="editorSenses.length > 1" class="lookup-choice">主要复习词义<select :value="primarySenseId" :disabled="loading || saving" @change="changeEntry"><option v-for="sense in editorSenses" :key="sense.id" :value="sense.id">{{ sense.partOfSpeech }} · {{ sense.definition || sense.meaningZh || '待填写释义' }}</option></select></label>
+        <p v-if="aiError" role="alert" class="error-text">{{ t(aiError) }}</p>
+        <div v-if="lookupError" role="alert" class="lookup-message"><span>{{ t(lookupError) }}</span><button type="button" class="text-link" :disabled="loading" @click="lookup">{{ t('重新查询') }}</button><button type="button" class="text-link" @click="manualMode">{{ t('手动填写') }}</button></div>
+        <label v-if="editorSenses.length > 1" class="lookup-choice">{{ t('主要复习词义') }}<select :value="primarySenseId" :disabled="loading || saving" @change="changeEntry"><option v-for="sense in editorSenses" :key="sense.id" :value="sense.id">{{ sense.partOfSpeech }} · {{ sense.definition || sense.meaningZh || t('待填写释义') }}</option></select></label>
         <template v-if="detailsVisible">
           <SenseGroups :senses="editorSenses" v-slot="{ sense, index }">
           <section v-if="index === 0" class="editor-sense" aria-labelledby="editor-primary-sense">
-            <h3 id="editor-primary-sense">词义 1</h3>
+            <h3 id="editor-primary-sense">{{ t('词义 1') }}</h3>
             <div class="editor-field-grid">
-              <label>简单英文解释 <span class="required">*</span><textarea v-model="definition" required maxlength="1000" rows="2" placeholder="查词后自动填入当前词义的英文解释" lang="en" @input="edited('definition')" /><ContentCredit :credit="enrichment?.sources.definition" /></label>
-              <label>中文核心释义 <span class="required">*</span><textarea v-model="meaningZh" required maxlength="500" rows="2" placeholder="自动查询后填入，也可以修改" @input="edited('meaningZh')" /><ContentCredit :credit="enrichment?.sources.meaningZh" /></label>
+              <label>{{ t('简单英文解释') }} <span class="required">*</span><textarea v-model="definition" required maxlength="1000" rows="2" :placeholder="t('查词后自动填入当前词义的英文解释')" lang="en" @input="edited('definition')" /><ContentCredit :credit="enrichment?.sources.definition" /></label>
+              <label>{{ t('中文核心释义') }} <span class="required">*</span><textarea v-model="meaningZh" required maxlength="500" rows="2" :placeholder="t('自动查询后填入，也可以修改')" @input="edited('meaningZh')" /><ContentCredit :credit="enrichment?.sources.meaningZh" /></label>
             </div>
             <div class="editor-field-grid editor-examples">
-              <label>英文例句 <span class="required">*</span><textarea v-model="exampleText" required maxlength="2000" rows="3" placeholder="查词后自动填入例句" lang="en" @input="edited('exampleText')" /><ContentCredit :credit="enrichment?.sources.exampleText" /></label>
-              <label>例句翻译<textarea v-model="exampleTranslation" maxlength="2000" rows="3" placeholder="有译文时自动填入" @input="edited('exampleTranslation')" /><ContentCredit :credit="enrichment?.sources.exampleTranslation" /></label>
+              <label>{{ t('英文例句') }} <span class="required">*</span><textarea v-model="exampleText" required maxlength="2000" rows="3" :placeholder="t('查词后自动填入例句')" lang="en" @input="edited('exampleText')" /><ContentCredit :credit="enrichment?.sources.exampleText" /></label>
+              <label>{{ t('例句翻译') }}<textarea v-model="exampleTranslation" maxlength="2000" rows="3" :placeholder="t('有译文时自动填入')" @input="edited('exampleTranslation')" /><ContentCredit :credit="enrichment?.sources.exampleTranslation" /></label>
             </div>
           </section>
           <section v-else class="editor-sense additional-sense">
-            <div class="sense-heading"><h3>词义 {{ index + 1 }}</h3><button type="button" class="text-link" @click="extraSenses.splice(index - 1, 1)">移除此词义</button></div>
-            <label class="editor-sense-pos">词义 {{ index + 1 }} 词性<input v-model="sense.partOfSpeech" maxlength="80" lang="en" /></label>
+            <div class="sense-heading"><h3>{{ t('词义 {0}', index + 1) }}</h3><button type="button" class="text-link" @click="extraSenses.splice(index - 1, 1)">{{ t('移除此词义') }}</button></div>
+            <label class="editor-sense-pos">{{ t('词义 {0} 词性', index + 1) }}<input v-model="sense.partOfSpeech" maxlength="80" lang="en" /></label>
             <div class="editor-field-grid">
-              <label>词义 {{ index + 1 }} 英文释义<textarea v-model="sense.definition" maxlength="1000" rows="2" lang="en" @input="editExtra(sense, 'definition')" /><ContentCredit :credit="sense.sources.definition" /></label>
-              <label>词义 {{ index + 1 }} 中文释义<textarea v-model="sense.meaningZh" maxlength="500" rows="2" @input="editExtra(sense, 'meaningZh')" /><ContentCredit :credit="sense.sources.meaningZh" /></label>
+              <label>{{ t('词义 {0} 英文释义', index + 1) }}<textarea v-model="sense.definition" maxlength="1000" rows="2" lang="en" @input="editExtra(sense, 'definition')" /><ContentCredit :credit="sense.sources.definition" /></label>
+              <label>{{ t('词义 {0} 中文释义', index + 1) }}<textarea v-model="sense.meaningZh" maxlength="500" rows="2" @input="editExtra(sense, 'meaningZh')" /><ContentCredit :credit="sense.sources.meaningZh" /></label>
             </div>
             <div class="editor-field-grid editor-examples">
-              <label>词义 {{ index + 1 }} 英文例句<textarea v-model="sense.exampleText" maxlength="2000" rows="3" lang="en" @input="editExtra(sense, 'exampleText')" /><ContentCredit :credit="sense.sources.exampleText" /></label>
-              <label>词义 {{ index + 1 }} 例句翻译<textarea v-model="sense.exampleTranslation" maxlength="2000" rows="3" @input="editExtra(sense, 'exampleTranslation')" /><ContentCredit :credit="sense.sources.exampleTranslation" /></label>
+              <label>{{ t('词义 {0} 英文例句', index + 1) }}<textarea v-model="sense.exampleText" maxlength="2000" rows="3" lang="en" @input="editExtra(sense, 'exampleText')" /><ContentCredit :credit="sense.sources.exampleText" /></label>
+              <label>{{ t('词义 {0} 例句翻译', index + 1) }}<textarea v-model="sense.exampleTranslation" maxlength="2000" rows="3" @input="editExtra(sense, 'exampleTranslation')" /><ContentCredit :credit="sense.sources.exampleTranslation" /></label>
             </div>
           </section>
           </SenseGroups>
-          <button type="button" class="btn btn-outline editor-add-sense" :disabled="aiBusy" @click="addSense"><AppIcon name="plus" :size="16" />添加另一个词义</button>
+          <button type="button" class="btn btn-outline editor-add-sense" :disabled="aiBusy" @click="addSense"><AppIcon name="plus" :size="16" />{{ t('添加另一个词义') }}</button>
           <div class="editor-tags">
-            <label>标签 <span class="optional">用逗号分隔</span><input v-model="tags" maxlength="310" placeholder="game, work, daily" /></label>
-            <div class="tag-suggestions" role="group" aria-label="常用标签">
+            <label>{{ t('标签') }} <span class="optional">{{ t('用逗号分隔') }}</span><input v-model="tags" maxlength="310" placeholder="game, work, daily" /></label>
+            <div class="tag-suggestions" role="group" :aria-label="t('常用标签')">
               <button v-for="tag in tagSuggestions" :key="tag" type="button" class="tag-choice" :aria-pressed="selectedTags.includes(tag)" :disabled="saving || (!selectedTags.includes(tag) && selectedTags.length >= 10)" @click="toggleTag(tag)">{{ tag }}</button>
             </div>
-            <p v-if="selectedTags.length >= 10" class="error-text">最多选择 10 个标签，可取消已选标签。</p>
+            <p v-if="selectedTags.length >= 10" class="error-text">{{ t('最多选择 10 个标签，可取消已选标签。') }}</p>
           </div>
-          <div v-if="missingContent.length" class="lookup-message"><span>待补全：{{ missingContent.join('、') }}。优先重新查词；词典不可用时也能先保留这个单词。</span><button type="button" class="text-link" :disabled="saving || loading || pronunciationLoading || aiBusy || !!duplicate || !meaningZh.trim()" @click="save(true)">先收藏，稍后补全</button></div>
+          <div v-if="missingContent.length" class="lookup-message"><span>{{ t('待补全：{0}。优先重新查词；词典不可用时也能先保留这个单词。', missingContent.join(t('、'))) }}</span><button type="button" class="text-link" :disabled="saving || loading || pronunciationLoading || aiBusy || !!duplicate || !meaningZh.trim()" @click="save(true)">{{ t('先收藏，稍后补全') }}</button></div>
         </template>
         <WordForms :forms="enrichment?.wordForms" />
-        <ul v-if="warnings.length && entries.length" class="lookup-warnings"><li v-for="warning in warnings" :key="warning">{{ warning }}</li></ul>
-        <p v-if="error" role="alert" class="alert alert-error">{{ error }}</p>
+        <ul v-if="warnings.length && entries.length" class="lookup-warnings"><li v-for="warning in warnings" :key="warning">{{ t(warning) }}</li></ul>
+        <p v-if="error" role="alert" class="alert alert-error">{{ t(error) }}</p>
       </div>
-      <footer class="editor-footer"><button v-if="!detailsVisible" type="button" class="btn btn-ghost" @click="manualMode">手动填写</button><button v-else type="button" class="btn btn-ghost" :disabled="saving" @click="emit('close')">取消</button><button type="submit" class="btn btn-primary" :disabled="saving || loading || pronunciationLoading || aiBusy || !!duplicate || !lemma.trim()"><AppIcon :name="detailsVisible ? 'plus' : 'search'" :size="17" />{{ loading ? '正在查词…' : saving ? '保存中…' : !detailsVisible ? '查词并补全' : word ? '保存修改' : '添加到词库' }}</button></footer>
+      <footer class="editor-footer"><button v-if="!detailsVisible" type="button" class="btn btn-ghost" @click="manualMode">{{ t('手动填写') }}</button><button v-else type="button" class="btn btn-ghost" :disabled="saving" @click="emit('close')">{{ t('取消') }}</button><button type="submit" class="btn btn-primary" :disabled="saving || loading || pronunciationLoading || aiBusy || !!duplicate || !lemma.trim()"><AppIcon :name="detailsVisible ? 'plus' : 'search'" :size="17" />{{ loading ? t('正在查词…') : saving ? t('保存中…') : !detailsVisible ? t('查词并补全') : word ? t('保存修改') : t('添加到词库') }}</button></footer>
     </form>
   </dialog>
 </template>

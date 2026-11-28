@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { cardTypes, type Snapshot, type Word, type WordDraft } from './models'
 import { normalizeLemma } from './learning'
 import { validateSenses } from './senses'
@@ -49,7 +50,7 @@ export function validateImportedWord(raw: unknown): Word {
   const word = object(raw)
   if (!text(word.id, 300) || !word.id || !text(word.lemma, 100) || word.lemma !== normalizeLemma(word.lemma) || !/^[a-z][a-z '\-’.]*$/.test(word.lemma)) fail('单词拼写或 ID 无效。')
   for (const [field, limit] of [['meaningZh', 500], ['definition', 1000], ['exampleText', 2000], ['exampleTranslation', 2000], ['phonetic', 200]] as const) {
-    if (!text(word[field], limit)) fail(`“${word.lemma}”的${field}字段无效或过长。`)
+    if (!text(word[field], limit)) fail(t('“{0}”的{1}字段无效或过长。', word.lemma, field))
   }
   if (!Array.isArray(word.tags) || word.tags.length > 10 || word.tags.some(tag => !text(tag, 30))) fail('单词标签无效。')
   if (!['user', 'dictionary', 'ai', 'mixed'].includes(String(word.contentSource)) || !date(word.createdAt) || !date(word.updatedAt) ||
@@ -200,7 +201,7 @@ export function parseWordList(input: string, filename: string): { drafts: WordDr
   let duplicates = 0
   const drafts: WordDraft[] = []
   for (const [index, cells] of data.entries()) {
-    if (cells.length > fields.length) fail(`第 ${index + (hasHeader ? 2 : 1)} 行列数超出表头。`)
+    if (cells.length > fields.length) fail(t('第 {0} 行列数超出表头。', index + (hasHeader ? 2 : 1)))
     const draft: WordDraft = { lemma: '', meaningZh: '', definition: '', exampleText: '', exampleTranslation: '', phonetic: '', tags: [] }
     fields.forEach((field, column) => {
       const value = (cells[column] ?? '').trim()
@@ -210,7 +211,7 @@ export function parseWordList(input: string, filename: string): { drafts: WordDr
     draft.lemma = normalizeLemma(draft.lemma)
     const now = new Date().toISOString()
     try { validateImportedWord({ ...draft, id: 'preview', createdAt: now, updatedAt: now, archivedAt: null, contentSource: 'user' }) }
-    catch (error) { fail(`第 ${index + (hasHeader ? 2 : 1)} 行：${error instanceof Error ? error.message : '单词无效'}`) }
+    catch (error) { fail(t('第 {0} 行：{1}', index + (hasHeader ? 2 : 1), t(error instanceof Error ? error.message : '单词无效'))) }
     if (seen.has(draft.lemma)) { duplicates++; continue }
     seen.add(draft.lemma)
     drafts.push(draft)

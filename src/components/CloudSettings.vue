@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locale, t } from '../i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useAccount } from '../stores/account'
 import { useLibrary } from '../stores/library'
@@ -20,7 +21,7 @@ async function upload() {
   message.value = ''; error.value = ''
   try {
     const result = await library.uploadLocal()
-    message.value = `已上传 ${result.added} 个单词和 ${result.events} 条复习记录，保留 ${result.skipped} 个云端已有单词。`
+    message.value = t('已上传 {0} 个单词和 {1} 条复习记录，保留 {2} 个云端已有单词。', result.added, result.events, result.skipped)
     confirmed.value = false
   } catch (e) { error.value = e instanceof Error ? e.message : '上传失败，请重试。' }
 }
@@ -29,22 +30,22 @@ async function signOut() { try { await account.signOut() } catch { /* Account er
 
 <template>
   <section id="cloud-sync" class="panel cloud-panel" aria-labelledby="cloud-title">
-    <div class="section-title"><h2 id="cloud-title">账号与同步</h2><span v-if="!account.configured" class="tiny-badge">未配置</span></div>
+    <div class="section-title"><h2 id="cloud-title">{{ t('账号与同步') }}</h2><span v-if="!account.configured" class="tiny-badge">{{ t('未配置') }}</span></div>
     <template v-if="account.configured && account.user">
       <p class="account-email">{{ account.user.email }}</p>
-      <p class="sync-state" role="status">{{ library.syncing ? '正在同步…' : library.syncError ? '同步未完成，当前显示本机副本' : library.lastSyncedAt ? `已同步 · ${new Date(library.lastSyncedAt).toLocaleTimeString('zh-CN')}` : '等待同步' }}</p>
-      <div class="flex flex-wrap gap-3"><button class="btn btn-primary" :disabled="busy" @click="sync">立即同步</button><RouterLink to="/account?reset=1" class="btn btn-outline">修改密码</RouterLink><button class="btn btn-outline" :disabled="busy" @click="signOut">退出登录</button></div>
+      <p class="sync-state" role="status">{{ library.syncing ? t('正在同步…') : library.syncError ? t('同步未完成，当前显示本机副本') : library.lastSyncedAt ? t('已同步 · {0}', new Date(library.lastSyncedAt).toLocaleTimeString(locale)) : t('等待同步') }}</p>
+      <div class="flex flex-wrap gap-3"><button class="btn btn-primary" :disabled="busy" @click="sync">{{ t('立即同步') }}</button><RouterLink to="/account?reset=1" class="btn btn-outline">{{ t('修改密码') }}</RouterLink><button class="btn btn-outline" :disabled="busy" @click="signOut">{{ t('退出登录') }}</button></div>
       <div v-if="added" class="local-upload">
-        <h3>上传本机词库</h3><p>{{ local.words.length }} 个单词 · {{ local.events.length }} 条复习记录 · {{ added }} 个新词</p>
-        <label><input v-model="confirmed" type="checkbox" :disabled="busy" />上传到 {{ account.user.email }}</label>
-        <p class="settings-hint">云端已有单词保留原进度；本机词库继续保留。</p>
-        <button class="btn btn-outline" :disabled="!confirmed || busy" @click="upload">确认上传本机词库</button>
+        <h3>{{ t('上传本机词库') }}</h3><p>{{ t('{0} 个单词 · {1} 条复习记录 · {2} 个新词', local.words.length, local.events.length, added) }}</p>
+        <label><input v-model="confirmed" type="checkbox" :disabled="busy" />{{ t('上传到 {0}', account.user.email ?? t('当前账号')) }}</label>
+        <p class="settings-hint">{{ t('云端已有单词保留原进度；本机词库继续保留。') }}</p>
+        <button class="btn btn-outline" :disabled="!confirmed || busy" @click="upload">{{ t('确认上传本机词库') }}</button>
       </div>
     </template>
-    <div v-else-if="account.configured" class="flex flex-wrap items-center gap-3"><RouterLink to="/account" class="btn btn-primary">登录</RouterLink><span class="settings-hint">账号由管理员创建</span></div>
-    <p v-else class="settings-hint">云同步服务尚未启用。</p>
-    <p v-if="message" role="status" class="success-text">{{ message }}</p>
-    <p v-if="error || account.error || library.syncError" role="alert" class="error-text">{{ error || account.error || library.syncError }}</p>
+    <div v-else-if="account.configured" class="flex flex-wrap items-center gap-3"><RouterLink to="/account" class="btn btn-primary">{{ t('登录') }}</RouterLink><span class="settings-hint">{{ t('账号由管理员创建') }}</span></div>
+    <p v-else class="settings-hint">{{ t('云同步服务尚未启用。') }}</p>
+    <p v-if="message" role="status" class="success-text">{{ t(message) }}</p>
+    <p v-if="error || account.error || library.syncError" role="alert" class="error-text">{{ t(error) || t(account.error) || t(library.syncError) }}</p>
   </section>
 </template>
 

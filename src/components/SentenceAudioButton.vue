@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onBeforeUnmount, ref } from 'vue'
 import { audio, BrowserSpeechProvider } from '../adapters/audio'
 import AppIcon from './AppIcon.vue'
@@ -20,5 +21,5 @@ onBeforeUnmount(() => { alive = false; speech.stop() })
 </script>
 
 <template>
-  <div class="sentence-audio"><button type="button" class="text-link" :disabled="playing" @click="play(text)"><AppIcon name="sound" :size="15" />{{ playing ? '朗读中…' : '朗读英文例句' }}</button><span class="text-xs muted">系统英语语音 · en-US</span><p v-if="error" class="error-text" role="alert">{{ error }}</p></div>
+  <div class="sentence-audio"><button type="button" class="text-link" :disabled="playing" @click="play(text)"><AppIcon name="sound" :size="15" />{{ playing ? t('朗读中…') : t('朗读英文例句') }}</button><span class="text-xs muted">{{ t('系统英语语音 · en-US') }}</span><p v-if="error" class="error-text" role="alert">{{ t(error) }}</p></div>
 </template>

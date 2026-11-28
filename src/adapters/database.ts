@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { cardTypes, type Snapshot, type Word, type WordDraft, type StudyCard, type ReviewEvent, type ReviewInput } from '../domain/models'
 import { isSpellingCorrect, validateWord } from '../domain/learning'
 import { createSchedule, schedulerAdapter, schedulerVersion, validateImportedSchedule } from './scheduler'
@@ -127,7 +128,7 @@ export class LocalRepository {
     return this.transaction('readwrite', async tx => {
       const words = tx.objectStore('words')
       const duplicate = await request(words.index('lemma').get(draft.lemma)) as Word | undefined
-      if (duplicate && duplicate.id !== id) throw new Error(`“${draft.lemma}”已在词库中${duplicate.archivedAt ? '（已归档）' : ''}，请编辑已有单词。`)
+      if (duplicate && duplicate.id !== id) throw new Error(t('“{0}”已在词库中{1}，请编辑已有单词。', draft.lemma, duplicate.archivedAt ? t('（已归档）') : ''))
       const existing = id ? await request(words.get(id)) as Word | undefined : undefined
       if (id && !existing) throw new Error('此单词已被删除，请刷新词库。')
       if (existing && expectedUpdatedAt && existing.updatedAt !== expectedUpdatedAt) throw new Error('此单词已在另一标签页修改，请关闭编辑窗口并重新打开。')

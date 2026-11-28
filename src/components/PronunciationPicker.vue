@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { lookupPronunciation } from '../adapters/dictionary'
 import { preferences, type PronunciationSource } from '../stores/preferences'
@@ -59,7 +60,7 @@ async function applyResult(result: PronunciationResult & { error?: string }, id:
   queried.value = true
   choices.value = result.choices
   headwords.value = result.headwords ?? []
-  message.value = result.warnings.join(' ') || (choices.value.length ? '已换成此来源的配套音标和录音，保存后生效。' : '此来源没有找到可用读音。')
+  message.value = result.warnings.map(warning => t(warning)).join(' ') || (choices.value.length ? '已换成此来源的配套音标和录音，保存后生效。' : '此来源没有找到可用读音。')
   error.value = result.error ?? ''
   const preferred = choices.value.find(choice => choice.pronunciation.entryId === props.current?.entryId && choice.pronunciation.transcription === props.current?.transcription && choice.pronunciation.recordingUrl === props.current?.recordingUrl)
     ?? choices.value.find(choice => choice.pronunciation.recordingUrl) ?? choices.value[0]
@@ -119,13 +120,13 @@ onBeforeUnmount(cancel)
 
 <template>
   <div class="pronunciation-picker">
-    <label>音标与真人发音来源<select v-model="source" :disabled="loading" @change="changeSource()"><option value="wiktionary">Wiktionary · IPA · 免费</option><option value="merriam-webster">Merriam-Webster · 已配置词典 · 需 Key</option></select></label>
-    <button type="button" class="text-link" :disabled="loading || !valid" @click="query()">{{ loading ? '正在查询读音…' : '查询此来源的读音' }}</button>
-    <label v-if="choices.length">选择配套读音<select :value="selected" :disabled="loading" @change="apply(($event.target as HTMLSelectElement).value)"><option disabled value="">选择以应用读音</option><option v-for="choice in choices" :key="choice.id" :value="choice.id">{{ choice.label }}</option></select></label>
-    <p v-if="message" class="text-xs muted">{{ message }}</p>
-    <p v-if="error" class="error-text" role="alert">{{ error }}</p>
-    <button v-if="missingRecording" type="button" class="text-link" :disabled="!valid" @click="changeSource(alternateSource)">改用 {{ alternateLabel }} 查询</button>
-    <div v-if="canGenerate"><button type="button" class="text-link" :disabled="loading" @click="generateReference">DeepSeek 补充 MW 参考音标</button></div>
+    <label>{{ t('音标与真人发音来源') }}<select v-model="source" :disabled="loading" @change="changeSource()"><option value="wiktionary">{{ t('Wiktionary · IPA · 免费') }}</option><option value="merriam-webster">{{ t('Merriam-Webster · 已配置词典 · 需 Key') }}</option></select></label>
+    <button type="button" class="text-link" :disabled="loading || !valid" @click="query()">{{ loading ? t('正在查询读音…') : t('查询此来源的读音') }}</button>
+    <label v-if="choices.length">{{ t('选择配套读音') }}<select :value="selected" :disabled="loading" @change="apply(($event.target as HTMLSelectElement).value)"><option disabled value="">{{ t('选择以应用读音') }}</option><option v-for="choice in choices" :key="choice.id" :value="choice.id">{{ choice.label.split(' · ').map(part => t(part)).join(' · ') }}</option></select></label>
+    <p v-if="message" class="text-xs muted">{{ t(message) }}</p>
+    <p v-if="error" class="error-text" role="alert">{{ t(error) }}</p>
+    <button v-if="missingRecording" type="button" class="text-link" :disabled="!valid" @click="changeSource(alternateSource)">{{ t('改用 {0} 查询', t(alternateLabel)) }}</button>
+    <div v-if="canGenerate"><button type="button" class="text-link" :disabled="loading" @click="generateReference">{{ t('DeepSeek 补充 MW 参考音标') }}</button></div>
     <HeadwordSuggestions :headwords="headwords" :disabled="loading" @select="emit('headword', $event)" />
   </div>
 </template>

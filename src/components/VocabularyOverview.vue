@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { ref } from 'vue'
 import { useLibrary } from '../stores/library'
 import { cardTypes, modeLabels } from '../domain/models'
@@ -12,31 +13,30 @@ const metrics = [
   { key: 'learned', label: '累计学习词汇量', icon: 'book', unit: '词',
     help: '完成过至少一次复习的单词都算学过，答错也算。每个词只计一次。' },
   { key: 'mastered', label: '长期掌握词汇量', icon: 'check', unit: '词',
-    help: `词义识别和拼写都要连续获得 ${masteryPolicy.successes} 次 Good 或 Easy，计入的复习至少相隔 ${masteryPolicy.spacingDays * 24} 小时。拼写须答对，两张卡片都要进入复习阶段，计划复习间隔均达到 ${masteryPolicy.intervalDays} 天或更长。` },
+    help: t('词义识别和拼写都要连续获得 {0} 次 Good 或 Easy，计入的复习至少相隔 {1} 小时。拼写须答对，两张卡片都要进入复习阶段，计划复习间隔均达到 {2} 天或更长。', masteryPolicy.successes, masteryPolicy.spacingDays * 24, masteryPolicy.intervalDays) },
   { key: 'familyCount', label: '词族数量', icon: 'leaf', unit: '族',
     help: '同一词族只计一次。例如，词库中已关联的 work 和 worked 合计为一个词族。' },
 ] as const
 </script>
 
 <template>
-  <section class="vocabulary-overview" aria-label="词汇积累">
-    <div class="section-title"><h2>词汇积累</h2></div>
+  <section class="vocabulary-overview" :aria-label="t('词汇积累')">
+    <div class="section-title"><h2>{{ t('词汇积累') }}</h2></div>
     <div class="vocabulary-stat-grid">
-      <article v-for="metric in metrics" :key="metric.key" class="stat-card" :aria-label="metric.label">
+      <article v-for="metric in metrics" :key="metric.key" class="stat-card" :aria-label="t(metric.label)">
         <div>
-          <span class="metric-label">{{ metric.label }}
-            <button type="button" class="metric-help" :aria-label="`${metric.label}说明`" :title="`${metric.label}说明`"
+          <span class="metric-label">{{ t(metric.label) }}
+            <button type="button" class="metric-help" :aria-label="t('{0}说明', t(metric.label))" :title="t('{0}说明', t(metric.label))"
               :popovertarget="`help-${metric.key}`"><AppIcon name="help" :size="15" /></button>
           </span>
           <AppIcon :name="metric.icon" />
         </div>
-        <strong>{{ store.vocabulary[metric.key] }}<small>{{ metric.unit }}</small></strong>
-        <aside :id="`help-${metric.key}`" popover="auto" class="metric-note" :aria-label="`${metric.label}说明`">{{ metric.help }}</aside>
+        <strong>{{ store.vocabulary[metric.key] }}<small>{{ t(metric.unit) }}</small></strong>
+        <aside :id="`help-${metric.key}`" popover="auto" class="metric-note" :aria-label="t('{0}说明', t(metric.label))">{{ t(metric.help) }}</aside>
       </article>
     </div>
-    <div class="vocabulary-abilities"><span class="muted text-xs">各项能力达标词条：</span><span v-for="type in cardTypes" :key="type" class="tiny-badge">{{ modeLabels[type] }} {{ store.vocabulary.byAbility[type] }}</span></div>
-    <button type="button" class="vocabulary-details" aria-haspopup="dialog" @click="progressOpen = true">
-      查看词族与各词掌握情况（{{ store.vocabulary.familyCount }} 族）<AppIcon name="arrow" :size="16" />
+    <div class="vocabulary-abilities"><span class="muted text-xs">{{ t('各项能力达标词条：') }}</span><span v-for="type in cardTypes" :key="type" class="tiny-badge">{{ t(modeLabels[type]) }} {{ store.vocabulary.byAbility[type] }}</span></div>
+    <button type="button" class="vocabulary-details" aria-haspopup="dialog" @click="progressOpen = true"> {{ t('查看词族与各词掌握情况（{0} 族）', store.vocabulary.familyCount) }}<AppIcon name="arrow" :size="16" />
     </button>
     <VocabularyProgressDialog v-if="progressOpen" @close="progressOpen = false" />
   </section>

@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { t } from './i18n'
+import { onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { preferences } from './stores/preferences'
 import { useRoute, useRouter } from 'vue-router'
 import { useLibrary } from './stores/library'
 import AppIcon from './components/AppIcon.vue'
@@ -11,6 +13,10 @@ const store = useLibrary()
 const account = useAccount()
 const route = useRoute()
 const router = useRouter()
+watchEffect(() => {
+  document.documentElement.lang = preferences.value.language
+  document.title = `${t(String(route.meta.title ?? '单词学习'))} · WordForge`
+})
 const pendingRoute = ref<{ path: string; fullPath: string } | null>(null)
 const navigationError = ref('')
 const failedPath = ref('')
@@ -56,26 +62,26 @@ onBeforeUnmount(() => {
 <template>
   <div v-if="!account.user" class="auth-shell">
     <div class="auth-brand">WordForge</div>
-    <main id="main"><RouterView v-if="account.ready && route.path === '/account'" /><p v-else role="status">正在验证登录…</p></main>
+    <main id="main"><RouterView v-if="account.ready && route.path === '/account'" /><p v-else role="status">{{ t('正在验证登录…') }}</p></main>
   </div>
   <template v-else>
-  <div v-if="pendingRoute" class="navigation-progress" role="status" aria-label="正在打开页面" />
-  <a href="#main" class="skip-link">跳到主要内容</a>
+  <div v-if="pendingRoute" class="navigation-progress" role="status" :aria-label="t('正在打开页面')" />
+  <a href="#main" class="skip-link">{{ t('跳到主要内容') }}</a>
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="brand-row"><RouterLink to="/" class="brand" aria-label="WordForge 首页"><span class="brand-mark">w<span>f</span></span><div>WordForge</div></RouterLink><PronunciationHelp /></div>
-      <nav aria-label="主导航"><RouterLink v-for="item in nav" :key="item.to" :to="item.to" :class="{ 'nav-active': item.to === '/' ? route.path === '/' : route.path.startsWith(item.to) }"><AppIcon :name="item.icon" /><span>{{ item.title }}</span><span v-if="item.to === '/study' && store.due.length" class="nav-count">{{ store.due.length }}</span></RouterLink></nav>
-      <RouterLink to="/settings#cloud-sync" class="local-profile"><AppIcon name="book" :size="18" /><span>{{ account.user?.email || '本机词库' }}</span></RouterLink>
+      <div class="brand-row"><RouterLink to="/" class="brand" :aria-label="t('WordForge 首页')"><span class="brand-mark">w<span>f</span></span><div>WordForge</div></RouterLink><PronunciationHelp /></div>
+      <nav :aria-label="t('主导航')"><RouterLink v-for="item in nav" :key="item.to" :to="item.to" :class="{ 'nav-active': item.to === '/' ? route.path === '/' : route.path.startsWith(item.to) }"><AppIcon :name="item.icon" /><span>{{ t(item.title) }}</span><span v-if="item.to === '/study' && store.due.length" class="nav-count">{{ store.due.length }}</span></RouterLink></nav>
+      <RouterLink to="/settings#cloud-sync" class="local-profile"><AppIcon name="book" :size="18" /><span>{{ account.user?.email || t('本机词库') }}</span></RouterLink>
     </aside>
     <div class="main-shell">
-      <header class="topbar"><div class="mobile-brand"><span class="brand-mark">wf</span><b>WordForge</b><PronunciationHelp /></div><RouterLink to="/settings#cloud-sync" class="save-status"><i :class="{ saving: store.saving || store.syncing }" />{{ store.saving ? '正在保存…' : store.cloud ? store.syncing ? '正在同步…' : store.syncError ? '同步未完成' : store.lastSyncedAt ? '云端已同步' : '等待同步' : '数据保存在此设备' }}</RouterLink></header>
+      <header class="topbar"><div class="mobile-brand"><span class="brand-mark">wf</span><b>WordForge</b><PronunciationHelp /></div><RouterLink to="/settings#cloud-sync" class="save-status"><i :class="{ saving: store.saving || store.syncing }" />{{ store.saving ? t('正在保存…') : store.cloud ? store.syncing ? t('正在同步…') : store.syncError ? t('同步未完成') : store.lastSyncedAt ? t('云端已同步') : t('等待同步') : t('数据保存在此设备') }}</RouterLink></header>
       <main id="main" class="main-content" :aria-busy="Boolean(pendingRoute)">
-        <div v-if="navigationError" class="alert alert-error" role="alert"><span>{{ navigationError }}</span><a :href="failedPath" class="btn btn-soft">重新打开</a></div>
-        <div v-if="!online" class="alert alert-info" role="status">{{ store.cloud ? '当前离线，可查看已同步的本机副本；保存修改和复习需要联网。' : '当前没有网络。已打开的本地学习功能可继续使用；系统发音可能需要网络。' }}</div>
-        <div v-if="store.error" class="alert alert-error" role="alert"><span>{{ store.error }}</span><button class="btn btn-soft" @click="refresh">重新读取</button></div>
-        <div v-if="!store.ready && !store.error" class="loading-state" role="status">正在打开你的学习空间…</div>
+        <div v-if="navigationError" class="alert alert-error" role="alert"><span>{{ t(navigationError) }}</span><a :href="failedPath" class="btn btn-soft">{{ t('重新打开') }}</a></div>
+        <div v-if="!online" class="alert alert-info" role="status">{{ store.cloud ? t('当前离线，可查看已同步的本机副本；保存修改和复习需要联网。') : t('当前没有网络。已打开的本地学习功能可继续使用；系统发音可能需要网络。') }}</div>
+        <div v-if="store.error" class="alert alert-error" role="alert"><span>{{ t(store.error) }}</span><button class="btn btn-soft" @click="refresh">{{ t('重新读取') }}</button></div>
+        <div v-if="!store.ready && !store.error" class="loading-state" role="status">{{ t('正在打开你的学习空间…') }}</div>
         <template v-if="store.ready">
-          <div v-if="store.notice" class="notice" role="status"><AppIcon name="check" :size="18" />{{ store.notice }}<button class="icon-btn" aria-label="关闭提示" @click="store.notice = ''"><AppIcon name="close" :size="16" /></button></div>
+          <div v-if="store.notice" class="notice" role="status"><AppIcon name="check" :size="18" />{{ t(store.notice) }}<button class="icon-btn" :aria-label="t('关闭提示')" @click="store.notice = ''"><AppIcon name="close" :size="16" /></button></div>
           <RouterView :key="`${account.scope}:${route.path}`" />
           <ExampleLookupHost :key="account.scope" />
         </template>

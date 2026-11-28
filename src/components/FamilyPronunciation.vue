@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type { Word } from '../domain/models'
 import type { PronunciationChoice } from '../domain/content'
@@ -15,7 +16,7 @@ const error = ref('')
 const choice = ref<PronunciationChoice>()
 const pronunciation = computed(() => props.word ? pronunciationFor(props.word) : choice.value?.pronunciation)
 const transcription = computed(() => props.word?.phonetic ?? pronunciation.value?.transcription ?? '')
-const sourceLabel = computed(() => props.word ? phoneticLabel(props.word) : notationLabel(pronunciation.value))
+const sourceLabel = computed(() => props.word ? phoneticLabel(props.word, t) : notationLabel(pronunciation.value, t))
 let controller: AbortController | undefined
 async function query() {
   controller?.abort()
@@ -41,13 +42,13 @@ onBeforeUnmount(() => controller?.abort())
 
 <template>
   <details class="family-pronunciation" @toggle="toggle">
-    <summary :aria-label="`查看 ${lemma} 的发音`">查看发音</summary>
+    <summary :aria-label="t('查看 {0} 的发音', lemma)">{{ t('查看发音') }}</summary>
     <div v-if="opened">
-      <p v-if="loading" role="status" class="settings-hint">正在查询 {{ lemma }} 的读音…</p>
+      <p v-if="loading" role="status" class="settings-hint">{{ t('正在查询 {0} 的读音…', lemma) }}</p>
       <template v-else>
-        <p v-if="transcription" class="word-form-meaning">{{ transcription }}<small class="block text-xs muted">{{ sourceLabel }}</small></p>
-        <p v-if="error" class="settings-hint">{{ error }} <button type="button" class="text-link" @click="query">重新查询</button></p>
-        <AudioButton :text="lemma" :pronunciation="pronunciation" :label="`播放 ${lemma} 发音`" />
+        <p v-if="transcription" class="word-form-meaning">{{ transcription }}<small class="block text-xs muted">{{ t(sourceLabel) }}</small></p>
+        <p v-if="error" class="settings-hint">{{ t(error) }} <button type="button" class="text-link" @click="query">{{ t('重新查询') }}</button></p>
+        <AudioButton :text="lemma" :pronunciation="pronunciation" :label="t('播放 {0} 发音', lemma)" />
       </template>
     </div>
   </details>

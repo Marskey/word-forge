@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { ref } from 'vue'
 import { cefrLevels, type CefrLevel } from '../domain/oxford'
 import { useDiscoveryPreferences, type DiscoveryPreferences } from '../stores/discovery-preferences'
@@ -13,14 +14,14 @@ function update(value: Partial<DiscoveryPreferences>) {
 <template>
   <section id="discover-settings" class="panel settings-panel" aria-labelledby="discover-settings-title">
     <div class="discover-settings-body">
-      <h2 id="discover-settings-title">发现单词</h2>
+      <h2 id="discover-settings-title">{{ t('发现单词') }}</h2>
       <div class="discover-settings-fields">
-        <label class="settings-rate">等级<select :value="settings.level" aria-label="CEFR 等级" @change="update({ level: ($event.target as HTMLSelectElement).value as CefrLevel | 'all' })"><option value="all">全部</option><option v-for="level in cefrLevels" :key="level" :value="level">{{ level }}</option></select></label>
-        <label class="discover-toggle"><input type="checkbox" :checked="settings.onlyNew" @change="update({ onlyNew: ($event.target as HTMLInputElement).checked })" />只看未收藏</label>
+        <label class="settings-rate">{{ t('等级') }}<select :value="settings.level" :aria-label="t('CEFR 等级')" @change="update({ level: ($event.target as HTMLSelectElement).value as CefrLevel | 'all' })"><option value="all">{{ t('全部') }}</option><option v-for="level in cefrLevels" :key="level" :value="level">{{ level }}</option></select></label>
+        <label class="discover-toggle"><input type="checkbox" :checked="settings.onlyNew" @change="update({ onlyNew: ($event.target as HTMLInputElement).checked })" />{{ t('只看未收藏') }}</label>
       </div>
-      <p v-if="settings.error" class="error-text" role="alert">{{ settings.error }}</p>
-      <p v-else-if="message" class="success-text" role="status">{{ message }}</p>
-      <RouterLink to="/discover" class="btn btn-outline">重新抽取</RouterLink>
+      <p v-if="settings.error" class="error-text" role="alert">{{ t(settings.error) }}</p>
+      <p v-else-if="message" class="success-text" role="status">{{ t(message) }}</p>
+      <RouterLink to="/discover" class="btn btn-outline">{{ t('重新抽取') }}</RouterLink>
     </div>
   </section>
 </template>

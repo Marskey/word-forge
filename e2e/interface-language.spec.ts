@@ -1,0 +1,45 @@
+import { test, expect } from './fixtures'
+import { test as signedOutTest } from '@playwright/test'
+
+test('language switches immediately, persists on reload and preserves library content', async ({ page }) => {
+  await page.goto('/settings')
+  await page.getByLabel('界面语言').selectOption('en')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await expect(page).toHaveTitle('Data & settings · WordForge')
+  await expect(page.getByRole('heading', { name: 'Import & backup' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByLabel('Interface language')).toHaveValue('en')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  await page.route('**/api/dictionary?**', route => route.fulfill({ json: { entries: [], warnings: [] } }))
+  await page.goto('/words')
+  await page.getByRole('button', { name: 'Add word', exact: true }).first().click()
+  const editor = page.getByRole('dialog')
+  await editor.getByRole('button', { name: 'Enter manually' }).click()
+  await editor.getByLabel('English word').fill('sample')
+  await editor.getByLabel('Core Chinese meaning').fill('学习中')
+  await editor.getByPlaceholder('game, work, daily').fill('收藏')
+  await editor.getByRole('button', { name: 'Save now, finish later' }).click()
+  const entry = page.getByRole('link').filter({ hasText: 'sample' })
+  await expect(entry.getByRole('paragraph')).toContainText('学习中')
+  await entry.click()
+  await expect(page.getByRole('heading', { name: 'sample', exact: true })).toBeVisible()
+  await expect(page.getByText('收藏', { exact: true })).toBeVisible()
+
+  await page.goto('/settings')
+  await page.getByLabel('Interface language').selectOption('zh-CN')
+  await expect(page).toHaveTitle('数据与设置 · WordForge')
+  await page.reload()
+  await expect(page.getByLabel('界面语言')).toHaveValue('zh-CN')
+})
+
+signedOutTest('language can be selected before signing in without clearing form fields', async ({ page }) => {
+  await page.goto('/account')
+  await page.getByLabel('邮箱').fill('learner@example.com')
+  await page.getByLabel('界面语言').selectOption('en')
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await expect(page.getByLabel('Email', { exact: true })).toHaveValue('learner@example.com')
+  await page.getByRole('button', { name: 'Forgot password' }).click()
+  await expect(page.getByRole('heading', { name: 'Reset password' })).toBeVisible()
+})

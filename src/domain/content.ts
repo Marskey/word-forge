@@ -120,16 +120,16 @@ export interface PronunciationResult {
   headwords?: HeadwordSuggestion[]
 }
 
-export function notationLabel(pronunciation?: DictionaryPronunciation): string {
-  if (pronunciation?.source === 'merriam-webster' && pronunciation.product) return `${pronunciation.notation === 'ipa' ? 'IPA' : 'MW 标注'} · Merriam-Webster ${mwProducts[pronunciation.product].label}`
-  return pronunciation?.notation === 'mw' ? 'Merriam-Webster 标注' : pronunciation?.notation === 'ipa' ? `IPA · Wiktionary${pronunciation.dialect === 'unspecified' ? ' · 美式变体未确认' : ''}` : '手动标注'
+export function notationLabel(pronunciation?: DictionaryPronunciation, translate = (label: string) => label): string {
+  if (pronunciation?.source === 'merriam-webster' && pronunciation.product) return `${pronunciation.notation === 'ipa' ? 'IPA' : translate('MW 标注')} · Merriam-Webster ${mwProducts[pronunciation.product].label}`
+  return pronunciation?.notation === 'mw' ? translate('Merriam-Webster 标注') : pronunciation?.notation === 'ipa' ? `IPA · Wiktionary${pronunciation.dialect === 'unspecified' ? translate(' · 美式变体未确认') : ''}` : translate('手动标注')
 }
 
 type PronouncedWord = { lemma: string; phonetic: string; enrichment?: WordEnrichment }
 
-export function phoneticLabel(word: PronouncedWord): string {
-  if (word.enrichment?.sources.phonetic?.name === 'DeepSeek AI 生成') return 'AI 参考标注 · MW 规则（非词典原文）'
-  return notationLabel(pronunciationFor(word))
+export function phoneticLabel(word: PronouncedWord, translate = (label: string) => label): string {
+  if (word.enrichment?.sources.phonetic?.name === 'DeepSeek AI 生成') return translate('AI 参考标注 · MW 规则（非词典原文）')
+  return notationLabel(pronunciationFor(word), translate)
 }
 
 export function pronunciationFor(word: PronouncedWord): DictionaryPronunciation | undefined {

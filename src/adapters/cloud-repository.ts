@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cardTypes, type ReviewEvent, type ReviewInput, type Snapshot, type StudyCard, type Word, type WordDraft } from '../domain/models'
 import type { LibraryRepository, ReviewCard } from '../domain/repository'
@@ -68,7 +69,7 @@ export function cloudMessage(error: { code?: string; message?: string }): string
     if (/timeout|timed out/i.test(message)) return '云端请求超时，请稍后重试。'
     if (error.code === 'network' || /^(?:TypeError:\s*)?(?:Failed to fetch|fetch failed|NetworkError\b|Load failed\b)/i.test(message)) return '无法连接云端服务，请检查网络或稍后重试。'
   }
-  return error.code ? `云端保存或读取失败，请稍后重试（错误代码：${error.code}）。` : '云端保存或读取失败，请稍后重试。'
+  return error.code ? t('云端保存或读取失败，请稍后重试（错误代码：{0}）。', error.code) : '云端保存或读取失败，请稍后重试。'
 }
 
 export class CloudRepository implements LibraryRepository {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { Word } from '../domain/models'
@@ -33,8 +34,8 @@ function saved(id: string) {
 <template>
   <div v-if="forms.length" class="word-family-panel">
     <WordForms :forms="forms" :words="store.data.words" interactive @select="select" />
-    <section v-if="preview" class="family-preview" aria-label="已收藏词参考">
-      <div class="section-title"><h3 lang="en">{{ preview.lemma }}</h3><button type="button" class="text-link" @click="previewId = ''">收起参考</button></div>
+    <section v-if="preview" class="family-preview" :aria-label="t('已收藏词参考')">
+      <div class="section-title"><h3 lang="en">{{ preview.lemma }}</h3><button type="button" class="text-link" @click="previewId = ''">{{ t('收起参考') }}</button></div>
       <AudioButton :text="preview.lemma" :pronunciation="pronunciationFor(preview)" />
       <SenseContent :key="preview.id" :word="preview" />
     </section>

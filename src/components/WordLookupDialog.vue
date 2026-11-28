@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Word } from '../domain/models'
 import { lookupLocalDictionary, type LocalDictionaryEntry } from '../adapters/oxford-chinese'
@@ -109,12 +110,12 @@ onBeforeUnmount(() => { alive = false; controller?.abort(); audio.stop(); close(
 
 <template>
   <dialog ref="dialog" class="word-dialog lookup-dialog" aria-labelledby="word-lookup-title" @cancel.prevent="emit('close')">
-    <header class="editor-header"><h2 id="word-lookup-title">查词</h2><button ref="closeButton" type="button" class="icon-btn" aria-label="关闭查词" @click="emit('close')"><AppIcon name="close" /></button></header>
+    <header class="editor-header"><h2 id="word-lookup-title">{{ t('查词') }}</h2><button ref="closeButton" type="button" class="icon-btn" :aria-label="t('关闭查词')" @click="emit('close')"><AppIcon name="close" /></button></header>
     <div class="lookup-body">
       <h3 class="lookup-lemma" lang="en">{{ lemma }}</h3>
-      <p v-if="busy" role="status">正在查词…</p>
-      <p v-if="error" class="alert alert-error" role="alert">{{ error }}<button class="text-link" :disabled="busy" @click="lookup">重试查词</button></p>
-      <AudioButton :text="lemma" system-only label="播放单词发音" />
+      <p v-if="busy" role="status">{{ t('正在查词…') }}</p>
+      <p v-if="error" class="alert alert-error" role="alert">{{ t(error) }}<button class="text-link" :disabled="busy" @click="lookup">{{ t('重试查词') }}</button></p>
+      <AudioButton :text="lemma" system-only :label="t('播放单词发音')" />
       <template v-if="word"><p v-if="word.phonetic" class="muted">{{ word.phonetic }}</p><SenseContent :word="word" /></template>
       <template v-else>
         <article v-for="(entry, index) in displayEntries" :key="index" class="local-entry">
@@ -137,10 +138,10 @@ onBeforeUnmount(() => { alive = false; controller?.abort(); audio.stop(); close(
             <p v-else :class="`local-${block.kind}`"><ExampleSentence :text="block.text" /></p>
           </template>
         </article>
-        <p v-if="entries.length" class="muted text-xs">牛津英汉汉英词典</p>
+        <p v-if="entries.length" class="muted text-xs">{{ t('牛津英汉汉英词典') }}</p>
       </template>
     </div>
-    <footer class="editor-footer"><RouterLink v-if="existing" :to="`/words/${existing.id}`" class="btn btn-primary" @click="emit('close')">查看已收藏</RouterLink><button v-else type="button" class="btn btn-primary" @click="emit('collect', lemma)"><AppIcon name="plus" :size="18" />收藏</button></footer>
+    <footer class="editor-footer"><RouterLink v-if="existing" :to="`/words/${existing.id}`" class="btn btn-primary" @click="emit('close')">{{ t('查看已收藏') }}</RouterLink><button v-else type="button" class="btn btn-primary" @click="emit('collect', lemma)"><AppIcon name="plus" :size="18" />{{ t('收藏') }}</button></footer>
   </dialog>
 </template>
 

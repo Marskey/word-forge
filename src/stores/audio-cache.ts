@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { computed, onScopeDispose, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { audioCacheEvents, audioCacheRepository, AudioStorageError, fetchRecording } from '../adapters/audio-cache'
@@ -83,7 +84,7 @@ export const useAudioCache = defineStore('audio-cache', () => {
       // Reload buffers before the next click so play() stays within the user
       // gesture on Safari. The player retains at most four prepared recordings.
       if (items.length === 1) await audio.prepare(items[0]?.pronunciation)
-      message.value = `${controller.signal.aborted || exhausted ? '下载已停止。' : '下载完成。'}新增 ${progress.value.downloaded} 份，已有 ${progress.value.existing} 份，跳过 ${progress.value.skipped} 个，失败 ${failures.value.length} 份。`
+      message.value = t('{0}新增 {1} 份，已有 {2} 份，跳过 {3} 个，失败 {4} 份。', controller.signal.aborted || exhausted ? t('下载已停止。') : t('下载完成。'), progress.value.downloaded, progress.value.existing, progress.value.skipped, failures.value.length)
       if (items.length === 1 && failures.value[0]) error.value = failures.value[0].reason
     } catch (e) { error.value = e instanceof Error ? e.message : '录音存储不可用，请重试。' }
     finally { busy.value = false; controller = undefined }

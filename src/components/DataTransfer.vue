@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { useLibrary } from '../stores/library'
 import { useAudioCache } from '../stores/audio-cache'
@@ -53,7 +54,7 @@ async function restore() {
   audio.clearPrepared()
   try {
     const result = await store.restore(pending.value)
-    message.value = `已导入 ${result.added} 个单词、${result.events} 条复习记录、${result.recordings} 份录音，跳过 ${result.skipped} 个重复单词。`
+    message.value = t('已导入 {0} 个单词、{1} 条复习记录、{2} 份录音，跳过 {3} 个重复单词。', result.added, result.events, result.recordings, result.skipped)
     error.value = result.audioError
     if (!result.audioError) pending.value = undefined
     await cache.refresh().catch(() => { error.value ||= '录音状态暂未刷新，请刷新页面查看。' })
@@ -78,31 +79,31 @@ async function exportData() {
 
 <template>
   <section id="import-data" class="panel transfer-panel" aria-labelledby="transfer-title">
-    <h2 id="transfer-title">导入与备份</h2>
-    <div class="data-summary"><span><strong>{{ store.data.words.length }}</strong> 个单词</span><span><strong>{{ store.data.events.length }}</strong> 条复习记录</span><span><strong>{{ cache.tracks.length }}</strong> 份录音</span></div>
+    <h2 id="transfer-title">{{ t('导入与备份') }}</h2>
+    <div class="data-summary"><span><strong>{{ store.data.words.length }}</strong> {{ t('个单词') }}</span><span><strong>{{ store.data.events.length }}</strong> {{ t('条复习记录') }}</span><span><strong>{{ cache.tracks.length }}</strong> {{ t('份录音') }}</span></div>
     <div class="transfer-actions">
       <div>
-        <h3>导入单词或恢复备份</h3>
-        <p class="muted">JSON 备份 · CSV / TSV 表格 · TXT 每行一个单词</p>
-        <input ref="input" class="sr-only" type="file" accept=".json,.csv,.tsv,.txt" aria-label="导入文件" :disabled="busy" @change="selectFile" />
-        <div class="flex flex-wrap items-center gap-4"><button class="btn btn-primary" :disabled="busy" @click="input?.click()"><AppIcon name="upload" :size="17" />{{ checking ? '正在读取…' : '选择导入文件' }}</button><button class="text-link" :disabled="busy" @click="downloadImportTemplate">下载 CSV 模板</button></div>
+        <h3>{{ t('导入单词或恢复备份') }}</h3>
+        <p class="muted">{{ t('JSON 备份 · CSV / TSV 表格 · TXT 每行一个单词') }}</p>
+        <input ref="input" class="sr-only" type="file" accept=".json,.csv,.tsv,.txt" :aria-label="t('导入文件')" :disabled="busy" @change="selectFile" />
+        <div class="flex flex-wrap items-center gap-4"><button class="btn btn-primary" :disabled="busy" @click="input?.click()"><AppIcon name="upload" :size="17" />{{ checking ? t('正在读取…') : t('选择导入文件') }}</button><button class="text-link" :disabled="busy" @click="downloadImportTemplate">{{ t('下载 CSV 模板') }}</button></div>
       </div>
       <div>
-        <h3>备份到文件</h3>
-        <label class="transfer-check"><input v-model="includeAudio" type="checkbox" :disabled="busy" />包含已下载的录音</label>
-        <button class="btn btn-outline" :disabled="busy" @click="exportData"><AppIcon name="download" :size="17" />{{ exporting ? '正在生成…' : '导出 JSON 备份' }}</button>
+        <h3>{{ t('备份到文件') }}</h3>
+        <label class="transfer-check"><input v-model="includeAudio" type="checkbox" :disabled="busy" />{{ t('包含已下载的录音') }}</label>
+        <button class="btn btn-outline" :disabled="busy" @click="exportData"><AppIcon name="download" :size="17" />{{ exporting ? t('正在生成…') : t('导出 JSON 备份') }}</button>
       </div>
     </div>
-    <p v-if="message" class="success-text" role="status">{{ message }}</p>
-    <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+    <p v-if="message" class="success-text" role="status">{{ t(message) }}</p>
+    <p v-if="error" class="error-text" role="alert">{{ t(error) }}</p>
     <section v-if="pending" class="import-preview" aria-labelledby="import-preview-title">
-      <div class="section-title"><h3 id="import-preview-title">{{ filename }}</h3><span class="muted">{{ pending.snapshot.words.length }} 个单词</span></div>
-      <div class="data-summary"><span>新增 <strong>{{ added }}</strong></span><span>重复跳过 <strong>{{ skipped }}</strong></span><span>录音 <strong>{{ pending.audio.length }}</strong></span></div>
-      <div class="import-table-wrap"><table class="import-table"><thead><tr><th>单词</th><th>中文释义</th><th>处理</th></tr></thead><tbody><tr v-for="word in pending.snapshot.words.slice(0, 20)" :key="word.id"><td lang="en">{{ word.lemma }}</td><td>{{ word.meaningZh || '待补全' }}</td><td>{{ existing.has(word.lemma) ? '保留已有' : '新增' }}</td></tr></tbody></table></div>
-      <p v-if="pending.snapshot.words.length > 20" class="settings-hint">预览前 20 个单词，确认后导入全部。</p>
-      <p v-if="incomplete" class="settings-hint">{{ incomplete }} 个单词缺少释义，补全前暂不参加词义与拼写练习。</p>
-      <p class="settings-hint">已有单词、归档状态和学习记录保持不变。</p>
-      <div class="flex flex-wrap gap-3"><button class="btn btn-primary" :disabled="busy" @click="restore">{{ importing ? '正在导入…' : '确认导入' }}</button><button class="btn btn-outline" :disabled="busy" @click="pending = undefined">取消</button></div>
+      <div class="section-title"><h3 id="import-preview-title">{{ filename }}</h3><span class="muted">{{ t('{0} 个单词', pending.snapshot.words.length) }}</span></div>
+      <div class="data-summary"><span>{{ t('新增') }} <strong>{{ added }}</strong></span><span>{{ t('重复跳过') }} <strong>{{ skipped }}</strong></span><span>{{ t('录音') }} <strong>{{ pending.audio.length }}</strong></span></div>
+      <div class="import-table-wrap"><table class="import-table"><thead><tr><th>{{ t('单词') }}</th><th>{{ t('中文释义') }}</th><th>{{ t('处理') }}</th></tr></thead><tbody><tr v-for="word in pending.snapshot.words.slice(0, 20)" :key="word.id"><td lang="en">{{ word.lemma }}</td><td>{{ word.meaningZh || t('待补全') }}</td><td>{{ existing.has(word.lemma) ? t('保留已有') : t('新增') }}</td></tr></tbody></table></div>
+      <p v-if="pending.snapshot.words.length > 20" class="settings-hint">{{ t('预览前 20 个单词，确认后导入全部。') }}</p>
+      <p v-if="incomplete" class="settings-hint">{{ t('{0} 个单词缺少释义，补全前暂不参加词义与拼写练习。', incomplete) }}</p>
+      <p class="settings-hint">{{ t('已有单词、归档状态和学习记录保持不变。') }}</p>
+      <div class="flex flex-wrap gap-3"><button class="btn btn-primary" :disabled="busy" @click="restore">{{ importing ? t('正在导入…') : t('确认导入') }}</button><button class="btn btn-outline" :disabled="busy" @click="pending = undefined">{{ t('取消') }}</button></div>
     </section>
   </section>
 </template>

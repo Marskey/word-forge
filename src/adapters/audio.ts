@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { DictionaryPronunciation } from '../domain/content'
 import { preferences } from '../stores/preferences'
 import { commonsFilename, recordingUrl } from '../domain/audio-cache'
@@ -85,7 +86,7 @@ export function preferredAudioInfo(pronunciation?: DictionaryPronunciation): Pla
   if (preferences.value.audioMode === 'tts') return { source: 'tts', label: '系统合成语音 · en-US', ...(pronunciation ? { warning: '当前播放策略为“仅系统合成语音”，未使用词典录音；音标不是合成语音的配套标注。' } : {}) }
   if (preferences.value.audioMode === 'recording-only' && !recordingUrl(pronunciation)) return { source: 'unavailable', label: '暂无配套真人录音 · 已禁用合成语音' }
   return recordingUrl(pronunciation)
-    ? { source: 'recording', label: `${pronunciation?.source === 'merriam-webster' ? 'Merriam-Webster' : 'Wiktionary'} 美式真人录音` }
+    ? { source: 'recording', label: t('{0} 美式真人录音', pronunciation?.source === 'merriam-webster' ? 'Merriam-Webster' : 'Wiktionary') }
     : { source: 'tts', label: '系统合成语音 · en-US', ...(pronunciation ? { warning: '此词在所选词典中没有可确认的配套美式录音，当前使用系统语音；音标不是合成语音的配套标注。' } : {}) }
 }
 
@@ -202,7 +203,7 @@ export class PronunciationAudioProvider implements AudioProvider {
       try {
         const cached = this.prepared.get(url)
         if (cached) {
-          const local = { ...preferred, label: `${preferred.label} · ${cached.persistent ? '本地离线' : '已缓冲'}` }
+          const local = { ...preferred, label: `${preferred.label} · ${cached.persistent ? t('本地离线') : t('已缓冲')}` }
           onSource?.(local)
           try { await this.playRecording(cached.url, rate); return local }
           catch (error) { if (generation !== this.generation) throw error }
@@ -226,19 +227,19 @@ export class PronunciationAudioProvider implements AudioProvider {
               if (!recording || signal.aborted) return
               this.remember(recording, false, playback)
               if (!cacheAllowed) {
-                info = { ...preferred, label: `${preferred.label} · 已缓冲` }
+                info = { ...preferred, label: t('{0} · 已缓冲', preferred.label) }
                 onSource?.(info)
               }
               if (cacheAllowed && this.cache.put) saving = this.cache.put(recording).then(metadata => {
                 if (generation === this.generation && !signal.aborted) {
                   this.remember(recording!, true, playback)
                   audioCacheEvents.dispatchEvent(new CustomEvent('saved', { detail: metadata }))
-                  info = { ...preferred, label: `${preferred.label} · 已自动保存` }
+                  info = { ...preferred, label: t('{0} · 已自动保存', preferred.label) }
                   onSource?.(info)
                 }
               }).catch(error => {
                 if (generation !== this.generation) return
-                info = { ...preferred, warning: `录音正常播放，但未能保存到本机：${error instanceof Error ? error.message : '本地存储不可用。'}` }
+                info = { ...preferred, warning: t('录音正常播放，但未能保存到本机：{0}', t(error instanceof Error ? error.message : '本地存储不可用。')) }
                 onSource?.(info)
               })
             }, preferences.value.audioLeadInMs)

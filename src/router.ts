@@ -29,4 +29,3 @@ router.beforeEach(async to => {
   await account.initialize()
   if (to.path !== '/account' && !account.user) return { path: '/account', query: { next: to.fullPath } }
 })
-router.afterEach(to => { document.title = `${String(to.meta.title ?? '单词学习')} · WordForge` })
