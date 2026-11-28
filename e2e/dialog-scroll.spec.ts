@@ -37,8 +37,8 @@ test('pronunciation help scrolls to its last section while the page stays still 
   expect(scrollY).toBeGreaterThan(0)
   const top = await backgroundPosition(page)
   // Opening through the DOM avoids scrolling the page to a non-sticky trigger.
-  await page.getByRole('button', { name: '音标帮助', exact: true }).evaluate(button => (button as HTMLButtonElement).click())
-  const dialog = page.getByRole('dialog', { name: '音标与发音帮助', exact: true })
+  await page.getByRole('button', { name: '帮助', exact: true }).evaluate(button => (button as HTMLButtonElement).click())
+  const dialog = page.getByRole('dialog', { name: '帮助', exact: true })
   await expect(dialog).toBeVisible()
   await expect(page.locator('body')).toHaveCSS('position', 'fixed')
   await expect.poll(() => backgroundPosition(page)).toBeCloseTo(top, 0)
@@ -56,7 +56,7 @@ test('pronunciation help scrolls to its last section while the page stays still 
   await expect(close).toBeInViewport()
   await scrollAt(page, body, 1200)
   // Also try scrolling over the title and the backdrop at the content boundary.
-  await scrollAt(page, dialog.getByRole('heading', { name: '音标与发音帮助', exact: true }), 500)
+  await scrollAt(page, dialog.getByRole('heading', { name: '帮助', exact: true }), 500)
   await page.mouse.move(2, 2)
   await page.mouse.wheel(0, 500)
   await expect.poll(() => backgroundPosition(page)).toBeCloseTo(top, 0)
@@ -64,7 +64,7 @@ test('pronunciation help scrolls to its last section while the page stays still 
   if (testInfo.project.name.includes('mobile')) {
     await page.setViewportSize({ width: 320, height: 568 })
     await body.evaluate(element => { element.scrollTop = element.scrollHeight })
-    await expect(dialog.getByRole('button', { name: '关闭音标帮助', exact: true })).toBeInViewport()
+    await expect(dialog.getByRole('button', { name: '关闭', exact: true })).toBeInViewport()
     await expect(close).toBeInViewport()
     expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
   }
@@ -117,8 +117,8 @@ test('the word editor contains scrolling at both boundaries and releases the pag
   await scrollAt(page, page.locator('#main'), 300)
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(scrollY)
   if (testInfo.project.name === 'mobile') {
-    await page.getByRole('button', { name: '音标帮助', exact: true }).click()
-    await page.getByRole('dialog').getByRole('button', { name: '关闭音标帮助', exact: true }).click()
+    await page.getByRole('button', { name: '帮助', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.locator('body')).not.toHaveCSS('position', 'fixed')
   }

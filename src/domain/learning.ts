@@ -55,8 +55,13 @@ export function localDay(date: Date): string {
 
 export function studyStats(snapshot: Snapshot, now: Date) {
   const today = localDay(now)
-  const events = snapshot.events.filter(e => localDay(new Date(e.reviewedAt)) === today)
-  const days = new Set(snapshot.events.map(e => localDay(new Date(e.reviewedAt))))
+  const events: ReviewEvent[] = []
+  const days = new Set<string>()
+  for (const event of snapshot.events) {
+    const day = localDay(new Date(event.reviewedAt))
+    if (day <= today) days.add(day)
+    if (day === today) events.push(event)
+  }
   let streak = 0
   const cursor = new Date(now)
   if (!days.has(today)) cursor.setDate(cursor.getDate() - 1)
@@ -70,6 +75,7 @@ export function studyStats(snapshot: Snapshot, now: Date) {
     added: snapshot.words.filter(w => localDay(new Date(w.createdAt)) === today).length,
     completed: events.length,
     streak,
+    totalStudyDays: days.size,
     accuracy: objective.length ? Math.round(objective.filter(e => e.isCorrect).length / objective.length * 100) : null,
   }
 }

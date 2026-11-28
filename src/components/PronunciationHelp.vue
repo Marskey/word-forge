@@ -46,12 +46,13 @@ function closed() { opened.value = false; trigger.value?.focus({ preventScroll: 
 </script>
 
 <template>
-  <button ref="trigger" type="button" class="icon-btn pronunciation-help-trigger" aria-label="音标帮助" title="音标帮助" aria-haspopup="dialog" @click="open"><AppIcon name="help" :size="18" /></button>
+  <button ref="trigger" type="button" class="icon-btn pronunciation-help-trigger" aria-label="帮助" title="帮助" aria-haspopup="dialog" @click="open"><AppIcon name="help" :size="18" /></button>
   <Teleport to="body">
   <dialog ref="dialog" class="word-dialog pronunciation-help-dialog" :aria-labelledby="titleId" @cancel.stop.prevent="close" @close="closed">
     <div v-if="opened" class="pronunciation-help-layout">
-      <div class="pronunciation-help-heading"><h2 :id="titleId">音标与发音帮助</h2><button type="button" class="icon-btn" aria-label="关闭音标帮助" autofocus @click="close"><AppIcon name="close" /></button></div>
+      <div class="pronunciation-help-heading"><h2 :id="titleId">帮助</h2><button type="button" class="icon-btn" aria-label="关闭" autofocus @click="close"><AppIcon name="close" /></button></div>
       <div class="pronunciation-help-content">
+      <h3>音标与发音</h3>
       <p>先看词条标注的体系，再对照例词理解声音。MW Collegiate / Intermediate 使用 MW 标注，MW Learners 和本应用的 Wiktionary 使用 IPA。</p>
       <p class="settings-hint">你提供的 PDF 使用 NOAD 重拼体系，并非 MW 专用音标表。下表将它们分列，方便对照；不会转换或更改词条已保存的音标与录音。</p>
       <section aria-label="音标符号对照">

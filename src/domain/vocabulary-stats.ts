@@ -103,7 +103,9 @@ export function vocabularyStats(snapshot: Snapshot, now: Date) {
     members: members.sort((a, b) => a.word.lemma.localeCompare(b.word.lemma)),
     learned: members.filter(member => member.learned).length, mastered: members.filter(member => member.mastered).length,
   })).sort((a, b) => a.key.localeCompare(b.key))
-  return { learned: words.filter(word => word.learned).length, mastered: words.filter(word => word.mastered).length,
+  const masteredWords = words.filter(progress => progress.mastered).map(progress => progress.word)
+    .sort((a, b) => a.lemma.localeCompare(b.lemma))
+  return { learned: words.filter(word => word.learned).length, mastered: masteredWords.length, masteredWords,
     familyCount: families.length, families,
     byAbility: Object.fromEntries(cardTypes.map(type => [type, words.filter(word => word.abilities[type]).length])) as Record<CardType, number> }
 }

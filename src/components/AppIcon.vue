@@ -13,6 +13,7 @@ const paths: Record<string, string> = {
   close: 'm6 6 12 12M6 18 18 6',
   search: 'M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
   clock: 'M12 8v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
+  calendar: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4',
   flame: 'M12 2c2 5-2 6 1 10 1-3 3-4 3-4 8 9 3 14-4 14S1 15 7 9c0 4 2 4 2 4-2-6 3-11 3-11z',
   leaf: 'M20 3C9 2 2 6 4 14c2 8 15 7 16-11zM4 21 16 8',
   download: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',

@@ -31,6 +31,7 @@ const modes: { type: CardType; icon: string; title: string; color: string }[] = 
     <article class="stat-card"><div><span>今日新增</span><AppIcon name="plus" /></div><strong>{{ store.stats.added }}<small>词</small></strong></article>
     <article class="stat-card"><div><span>今日已复习</span><AppIcon name="check" /></div><strong>{{ store.stats.completed }}<small>次</small></strong><p v-if="store.stats.accuracy !== null">正确率 {{ store.stats.accuracy }}%</p></article>
     <article class="stat-card stat-card--streak" :class="{ 'stat-card--burning': store.stats.streak > 0 }"><div><span>连续学习</span></div><strong>{{ store.stats.streak }}<small>天</small></strong><StreakFlame :days="store.stats.streak" /></article>
+    <article class="stat-card" aria-label="累计学习天数"><div><span>累计学习天数</span><AppIcon name="calendar" /></div><strong>{{ store.stats.totalStudyDays }}<small>天</small></strong></article>
   </section>
   <div class="dashboard-middle">
     <section class="hero-panel">

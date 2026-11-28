@@ -9,7 +9,7 @@ test('all study routes require login and do not issue feature requests while log
     await page.goto(path)
     await expect(page.getByRole('heading', { name: '登录', exact: true })).toBeVisible()
     await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: '音标帮助' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '帮助' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: '添加单词', exact: true })).toHaveCount(0)
   }
   expect(calls).toBe(0)

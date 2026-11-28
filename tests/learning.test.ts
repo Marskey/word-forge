@@ -48,14 +48,15 @@ describe('local calendar statistics', () => {
     const yesterday = new Date(2026, 10, 4, 23, 59)
     const previous = new Date(2026, 10, 3, 23, 59)
     const data: Snapshot = { words: [], cards: [], events: [event(yesterday), event(previous)] }
-    expect(studyStats(data, now)).toMatchObject({ completed: 0, streak: 2, accuracy: null })
+    expect(studyStats(data, now)).toMatchObject({ completed: 0, streak: 2, totalStudyDays: 2, accuracy: null })
     data.events.push(event(now, true), event(now, false))
-    expect(studyStats(data, now)).toMatchObject({ completed: 2, streak: 3, accuracy: 50 })
+    expect(studyStats(data, now)).toMatchObject({ completed: 2, streak: 3, totalStudyDays: 3, accuracy: 50 })
     expect(recentDays(data.events, now).at(-1)?.count).toBe(2)
   })
-  it('ignores a broken streak', () => {
+  it('keeps earlier study days after a streak ends and excludes future days', () => {
     const now = new Date(2026, 10, 5, 12)
-    expect(studyStats({ words: [], cards: [], events: [event(new Date(2026, 10, 2, 12))] }, now).streak).toBe(0)
+    const events = [event(new Date(2026, 10, 1)), event(new Date(2026, 10, 3)), event(new Date(2026, 10, 6))]
+    expect(studyStats({ words: [], cards: [], events }, now)).toMatchObject({ streak: 0, totalStudyDays: 2 })
   })
   it('does not mutate the stored card ordering', () => {
     const data: Snapshot = { words: [], cards: [], events: [] }

@@ -104,7 +104,7 @@ svg { flex-shrink: 0; }
 .page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .heading-spark { display: inline-block; color: #b0b986; font-size: 28px; margin-left: 14px; vertical-align: middle; font-weight: 400; }
 .heading-count { display: inline-block; vertical-align: middle; font-size: 14px; font-weight: 500; background: #e8eedf; border-radius: 8px; padding: 3px 10px; color: #768a61; margin-left: 14px; }
-.stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 17px; margin-bottom: 25px; }
+.stats-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 17px; margin-bottom: 25px; }
 .stat-card { background: #fff; border: 1px solid #e5e9df; border-radius: 11px; padding: 20px 21px 18px; }
 .stat-card > div { display: flex; justify-content: space-between; align-items: center; color: #839176; font-size: 11px; }
 .stat-card svg { color: #95a381; width: 17px; height: 17px; }
@@ -413,6 +413,7 @@ dd { color: #687e56; text-align: right; }
   .page-heading .eyebrow { font-size: 8px; letter-spacing: 1.3px; }
   .heading-spark { display: none; }
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; margin-bottom: 20px; }
+  .stats-grid > :last-child { grid-column: 1 / -1; }
   .stat-card { padding: 17px; }
   .stat-card strong { font-size: 30px; margin: 9px 0 7px; }
   .stat-card p { min-height: 0; font-size: 9px; }
