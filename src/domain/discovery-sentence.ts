@@ -1,7 +1,7 @@
 import type { LookupResult, SourceCredit } from './content'
 import type { Word } from './models'
 import { normalizeLemma } from './learning'
-import { groupSenses, senseFromEntry, sensesFor, withPrimarySense } from './senses'
+import { examplesFor, groupSenses, senseFromEntry, sensesFor, withPrimarySense } from './senses'
 
 export interface SentencePart { text: string; lookup: string | null; target: boolean }
 export interface DiscoverySentence { text: string; translation: string; source?: SourceCredit; parts: SentencePart[] }
@@ -46,10 +46,11 @@ export function discoverySentence(word: Word): DiscoverySentence | undefined {
   const grouped = groupSenses(sensesFor(word))
   const forms = word.enrichment?.wordForms?.filter(form => form.relation === 'inflection').map(form => form.lemma) ?? []
   for (const { sense } of [...grouped.visible, ...grouped.other]) {
-    const text = sense.exampleText.trim()
-    if (!text) continue
-    const parts = sentenceParts(text, word.lemma, forms)
-    if (parts.some(part => part.target)) return { text, parts, translation: sense.exampleTranslation, source: sense.sources.exampleText }
+    for (const example of examplesFor(sense)) {
+      const text = example.text.trim()
+      const parts = sentenceParts(text, word.lemma, forms)
+      if (parts.some(part => part.target)) return { text, parts, translation: example.translation, source: example.source }
+    }
   }
 }
 

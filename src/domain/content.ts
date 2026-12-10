@@ -48,6 +48,12 @@ export interface DictionaryWordForm {
   source: SourceCredit
 }
 
+export interface PersonalExample {
+  id: string
+  text: string
+  translation: string
+}
+
 export interface WordSense {
   id: string
   partOfSpeech: string
@@ -55,6 +61,7 @@ export interface WordSense {
   meaningZh: string
   exampleText: string
   exampleTranslation: string
+  personalExamples?: PersonalExample[]
   sources: Partial<Record<ContentField, SourceCredit>>
   pronunciation?: DictionaryPronunciation
   learningPriority?: SenseLearningPriority

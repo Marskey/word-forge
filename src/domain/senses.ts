@@ -1,4 +1,4 @@
-import { pronunciationFor, sensePriorityLevels, type ContentField, type LookupEntry, type WordSense, type SensePriorityLevel } from './content'
+import { pronunciationFor, sensePriorityLevels, type ContentField, type LookupEntry, type PersonalExample, type SourceCredit, type WordSense, type SensePriorityLevel } from './content'
 import type { WordDraft } from './models'
 
 export function senseFromEntry(entry: LookupEntry): WordSense {
@@ -13,6 +13,35 @@ export function sensesFor(word: WordDraft): WordSense[] {
   return word.senses?.length ? word.senses : [{ id: 'legacy', partOfSpeech: word.partOfSpeech ?? '',
     definition: word.definition, meaningZh: word.meaningZh, exampleText: word.exampleText,
     exampleTranslation: word.exampleTranslation, sources: { ...word.enrichment?.sources }, pronunciation: pronunciationFor(word) }]
+}
+
+export function hasExample(sense: WordSense): boolean {
+  return Boolean(sense.exampleText.trim() || sense.personalExamples?.some(example => example.text.trim()))
+}
+
+export function examplesFor(sense: WordSense): (PersonalExample & { source?: SourceCredit; translationSource?: SourceCredit })[] {
+  const personal = sense.personalExamples ?? []
+  if (!sense.exampleText.trim()) return personal
+  return [{ id: '', text: sense.exampleText, translation: sense.exampleTranslation,
+    source: sense.sources.exampleText, translationSource: sense.sources.exampleTranslation }, ...personal]
+}
+
+function validatePersonalExamples(value: unknown): PersonalExample[] | undefined {
+  if (value === undefined) return
+  if (!Array.isArray(value)) throw new Error('自定义例句格式无效。')
+  const ids = new Set<string>()
+  const examples: PersonalExample[] = []
+  for (const row of value) {
+    if (!row || typeof row.id !== 'string' || !row.id.trim() || row.id.length > 300 || ids.has(row.id)
+      || typeof row.text !== 'string' || typeof row.translation !== 'string' || row.text.length > 2000 || row.translation.length > 2000) {
+      throw new Error('自定义例句格式无效。')
+    }
+    ids.add(row.id)
+    const text = row.text.trim(), translation = row.translation.trim()
+    if (!text && translation) throw new Error('请为例句译文填写英文原句。')
+    if (text) examples.push({ id: row.id, text, translation })
+  }
+  return examples.length ? examples : undefined
 }
 
 export function validateSenses(value: unknown): WordSense[] {
@@ -40,7 +69,7 @@ export function validateSenses(value: unknown): WordSense[] {
         || (priority.meaningZh !== undefined && (typeof priority.meaningZh !== 'string' || priority.meaningZh.length > 500))
         || priority.source.name !== 'DeepSeek AI 生成' || priority.source.url !== 'https://www.deepseek.com/') throw new Error('词义学习优先级无效。')
     }
-    return JSON.parse(JSON.stringify({ ...sense, partOfSpeech: sense.partOfSpeech.trim(), definition: sense.definition.trim(),
+    return JSON.parse(JSON.stringify({ ...sense, personalExamples: validatePersonalExamples(sense.personalExamples), partOfSpeech: sense.partOfSpeech.trim(), definition: sense.definition.trim(),
       meaningZh: sense.meaningZh.trim(), exampleText: sense.exampleText.trim(), exampleTranslation: sense.exampleTranslation.trim() })) as WordSense
   })
 }

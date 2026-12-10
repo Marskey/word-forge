@@ -13,7 +13,7 @@ import { phoneticLabel, pronunciationFor } from '../domain/content'
 import AudioDownload from '../components/AudioDownload.vue'
 import SenseContent from '../components/SenseContent.vue'
 import WordFamily from '../components/WordFamily.vue'
-import { sensesFor } from '../domain/senses'
+import { hasExample, sensesFor } from '../domain/senses'
 import { lookupPronunciation } from '../adapters/dictionary'
 import { recordingUrl } from '../domain/audio-cache'
 
@@ -22,6 +22,11 @@ const route = useRoute()
 const router = useRouter()
 const word = computed(() => store.data.words.find(w => w.id === route.params.id))
 const cards = computed(() => store.data.cards.filter(c => c.wordId === word.value?.id))
+const missingContent = computed(() => {
+  const senses = word.value ? sensesFor(word.value) : []
+  return [senses.some(sense => !sense.definition.trim()) ? t('英文解释') : '',
+    senses.some(sense => !hasExample(sense)) ? t('英文例句') : ''].filter(Boolean)
+})
 const editing = ref(false)
 const error = ref('')
 const switchingSource = ref(false)
@@ -75,7 +80,7 @@ async function remove() {
       <button class="btn btn-outline" :disabled="switchingSource || store.saving" @click="switchToMw">{{ switchingSource ? t('正在查询 MW 配套读音…') : t('换用 MW 音标与真人录音') }}</button>
     </div>
     <p v-if="sourceError" role="alert" class="error-text">{{ t(sourceError) }}</p>
-    <AudioDownload :word="word.lemma" :pronunciation="pronunciationFor(word)" /><div v-if="sensesFor(word).some(sense => !sense.definition.trim() || !sense.exampleText.trim())" class="lookup-message"><span>{{ t('学习内容待补全：{0}', [!word.definition.trim() ? t('英文解释') : '', !word.exampleText.trim() ? t('英文例句') : ''].filter(Boolean).join(t('、'))) }}</span><button class="text-link" @click="editing = true">{{ t('重新查词补全') }}</button></div><SenseContent :key="word.id + word.updatedAt" :word="word" /><div class="flex flex-wrap items-center gap-2"><span v-for="tag in word.tags" :key="tag" class="tag">{{ tag }}</span></div></section>
+    <AudioDownload :word="word.lemma" :pronunciation="pronunciationFor(word)" /><div v-if="missingContent.length" class="lookup-message"><span>{{ t('学习内容待补全：{0}', missingContent.join(t('、'))) }}</span><button class="text-link" @click="editing = true">{{ t('重新查词补全') }}</button></div><SenseContent :key="word.id + word.updatedAt" :word="word" /><div class="flex flex-wrap items-center gap-2"><span v-for="tag in word.tags" :key="tag" class="tag">{{ tag }}</span></div></section>
     <WordFamily :key="word.id" :word="word" class="panel mt-5 p-5" />
     <section class="card-schedules"><h2>{{ t('复习进度') }}</h2><div class="mode-grid"><article v-for="card in cards" :key="card.id" class="panel schedule-card"><div class="section-title"><h3>{{ t(modeLabels[card.cardType]) }}</h3><span class="tiny-badge">{{ t(stageLabels[card.stage]) }}</span></div><dl><div><dt>{{ t('上次复习') }}</dt><dd>{{ formatDate(card.lastReviewAt) }}</dd></div><div><dt>{{ t('下次复习') }}</dt><dd>{{ word.archivedAt ? t('已暂停') : formatDate(card.dueAt) }}</dd></div><div><dt>{{ t('累计复习') }}</dt><dd>{{ t('{0} 次', card.reviewCount) }}</dd></div></dl></article></div></section>
     <div v-if="error" class="alert alert-error" role="alert">{{ t(error) }}</div><div class="detail-actions"><button class="btn btn-outline" :disabled="store.saving" @click="archive"><AppIcon name="archive" :size="17" />{{ word.archivedAt ? t('恢复到词库') : t('归档，暂停复习') }}</button><button class="btn btn-danger-ghost" :disabled="store.saving" @click="remove"><AppIcon name="trash" :size="17" />{{ t('永久删除') }}</button></div>

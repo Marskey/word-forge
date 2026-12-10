@@ -3,6 +3,7 @@ import { LocalRepository } from '../src/adapters/database'
 import { dueCards } from '../src/domain/learning'
 import { createBackup } from '../src/adapters/backup'
 import { validateSnapshot } from '../src/domain/import-data'
+import { sensesFor } from '../src/domain/senses'
 import type { ReviewInput, StudyCard, WordDraft } from '../src/domain/models'
 
 const draft: WordDraft = { lemma: 'meditate', meaningZh: '冥想；沉思', definition: 'to think quietly', phonetic: '', exampleText: '', exampleTranslation: '', tags: ['daily'] }
@@ -108,6 +109,26 @@ describe('transactional local repository', () => {
     expect((await repo.snapshot()).cards).toEqual(before.cards)
     await expect(repo.saveWord({ ...draft, meaningZh: '旧修改' }, word.id, '2000-01-01T00:00:00.000Z')).rejects.toThrow('另一标签页')
     expect(updated.meaningZh).toBe('静心思考')
+  })
+  it('round-trips personal examples on a legacy word without changing its cards or history', async () => {
+    const { word, card } = await setup()
+    await repo.review(input(card))
+    const before = await repo.snapshot()
+    const original = sensesFor(word)[0]!
+    const example = { id: 'mine', text: 'I meditate after work.', translation: '' }
+    await repo.saveWord({ ...word, senses: [{ ...original, personalExamples: [
+      { ...example, text: '  I meditate after work. ' }, { id: 'empty', text: ' ', translation: '' },
+    ] }] }, word.id, word.updatedAt)
+    const backup = createBackup(await repo.snapshot())
+    const restored = validateSnapshot(JSON.parse(JSON.stringify(backup)))
+    expect(restored.words[0]!.senses![0]).toEqual({ ...original, personalExamples: [example] })
+    expect(restored.cards).toEqual(before.cards)
+    expect(restored.events).toEqual(before.events)
+    const examples = backup.words[0]!.senses![0]!.personalExamples!
+    examples.push(example)
+    expect(() => validateSnapshot(backup)).toThrow('自定义例句')
+    examples[1] = { id: 'translation', text: ' ', translation: '下班后冥想。' }
+    expect(() => validateSnapshot(backup)).toThrow('英文原句')
   })
   it('archives without destroying history and deletes related records only on permanent deletion', async () => {
     const { word, card } = await setup()

@@ -64,11 +64,12 @@ export function validateImportedWord(raw: unknown): Word {
     if (enrichment.wordForms !== undefined) for (const form of validateWordForms(enrichment.wordForms)) credit(form.source)
     if (enrichment.frequency !== undefined) validateWordFrequency(enrichment.frequency)
   }
-  if (word.senses !== undefined) for (const sense of validateSenses(word.senses)) {
+  const senses = word.senses === undefined ? undefined : validateSenses(word.senses)
+  for (const sense of senses ?? []) {
     sources(sense.sources); pronunciation(sense.pronunciation)
     if (sense.learningPriority) credit(sense.learningPriority.source)
   }
-  return JSON.parse(JSON.stringify(word)) as Word
+  return JSON.parse(JSON.stringify({ ...word, senses })) as Word
 }
 
 export function validateSnapshot(value: unknown): Snapshot {

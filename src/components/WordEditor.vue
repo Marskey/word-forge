@@ -2,7 +2,7 @@
 import { t } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Word } from '../domain/models'
-import type { ContentField, HeadwordSuggestion, LookupEntry, LookupResult, LookupSnapshot, WordEnrichment, PronunciationChoice, WordSense } from '../domain/content'
+import type { ContentField, HeadwordSuggestion, LookupEntry, LookupResult, LookupSnapshot, PersonalExample, WordEnrichment, PronunciationChoice, WordSense } from '../domain/content'
 import { phoneticLabel, pronunciationFor } from '../domain/content'
 import { normalizeLemma } from '../domain/learning'
 import { dictionary } from '../adapters/dictionary'
@@ -13,9 +13,10 @@ import ContentCredit from './ContentCredit.vue'
 import PronunciationPicker from './PronunciationPicker.vue'
 import WordForms from './WordForms.vue'
 import HeadwordSuggestions from './HeadwordSuggestions.vue'
-import { groupSenses, isLegacyTranslation, needsAiAssistance, needsAiCompletion, senseFromEntry, sensePriorityFor, sensesFor, senseTextFields, withPrimarySense } from '../domain/senses'
+import { groupSenses, hasExample, isLegacyTranslation, needsAiAssistance, needsAiCompletion, senseFromEntry, sensePriorityFor, sensesFor, senseTextFields, withPrimarySense } from '../domain/senses'
 import { aiCapabilities, generateLearningContent, mergeGenerated, type AiCapabilities } from '../adapters/learning-content'
 import SenseGroups from './SenseGroups.vue'
+import PersonalExamplesEditor from './PersonalExamplesEditor.vue'
 import WordFrequency from './WordFrequency.vue'
 import { useModalDialog } from '../composables/use-modal-dialog'
 import { parseTags, suggestedTags } from '../domain/tags'
@@ -33,6 +34,8 @@ const phonetic = ref(props.word?.phonetic ?? '')
 const definition = ref(initialWord?.definition ?? '')
 const exampleText = ref(initialWord?.exampleText ?? '')
 const exampleTranslation = ref(initialWord?.exampleTranslation ?? '')
+const personalExamples = ref<PersonalExample[]>(initialWord?.senses?.[0]?.personalExamples?.map(example => ({ ...example })) ?? [])
+const needsPrimaryExample = computed(() => !personalExamples.value.some(example => example.text.trim()))
 const tags = ref(props.word?.tags.join(', ') ?? '')
 const selectedTags = computed(() => parseTags(tags.value))
 const tagSuggestions = computed(() => suggestedTags(store.data.words, selectedTags.value))
@@ -85,9 +88,12 @@ const dialog = ref<HTMLDialogElement>()
 const { showModal, close } = useModalDialog(dialog)
 const first = ref<HTMLInputElement>()
 const duplicate = computed(() => store.data.words.find(w => w.lemma === normalizeLemma(lemma.value) && w.id !== props.word?.id))
-const missingContent = computed(() => [!definition.value.trim() ? t('英文解释') : '', !exampleText.value.trim() ? t('英文例句') : '', ...extraSenses.value.flatMap((sense, index) => [!sense.definition.trim() ? t('词义 {0} 英文解释', index + 2) : '', !sense.exampleText.trim() ? t('词义 {0} 英文例句', index + 2) : ''])].filter(Boolean))
 const hasLegacyTranslations = computed(() => [currentSense(), ...extraSenses.value].some(sense => senseTextFields.some(field => isLegacyTranslation(sense, field))))
 const editorSenses = computed(() => [currentSense(), ...extraSenses.value])
+const missingContent = computed(() => editorSenses.value.flatMap((sense, index) => [
+  !sense.definition.trim() ? (index ? t('词义 {0} 英文解释', index + 1) : t('英文解释')) : '',
+  !hasExample(sense) ? (index ? t('词义 {0} 英文例句', index + 1) : t('英文例句')) : '',
+]).filter(Boolean))
 const needsCompletion = computed(() => editorSenses.value.some(needsAiAssistance))
 const priorityOnly = computed(() => needsCompletion.value && !editorSenses.value.some(needsAiCompletion))
 const aiDisabledReason = computed(() => {
@@ -119,6 +125,7 @@ function cancelLookup() {
 function currentSense(): WordSense {
   return { id: primarySenseId.value, partOfSpeech: partOfSpeech.value, definition: definition.value, meaningZh: meaningZh.value,
     exampleText: exampleText.value, exampleTranslation: exampleTranslation.value, sources: { ...enrichment.value?.sources }, pronunciation: pronunciation.value,
+    ...(personalExamples.value.length ? { personalExamples: personalExamples.value } : {}),
     ...(primaryChosen.value ? { isPrimary: true } : {}),
     ...(learningPriority.value ? { learningPriority: learningPriority.value } : {}) }
 }
@@ -127,6 +134,7 @@ function applySense(sense: WordSense) {
   primaryChosen.value = sense.isPrimary === true
   partOfSpeech.value = sense.partOfSpeech
   learningPriority.value = sense.learningPriority
+  personalExamples.value = sense.personalExamples ?? []
   for (const field of senseTextFields) fields[field].value = sense[field]
   const sources = { ...enrichment.value?.sources }
   const phoneticCredit = sources.phonetic
@@ -167,7 +175,7 @@ async function completeWithAi() {
     const result = await generateLearningContent(word, seeds, config, pending.signal)
     if (pending.signal.aborted || requestId !== generation || normalizeLemma(lemma.value) !== word) return
     const latest = [currentSense(), ...extraSenses.value]
-    const hasPersonalInput = latest.some(sense => sense.definition || sense.meaningZh || sense.exampleText || sense.partOfSpeech)
+    const hasPersonalInput = latest.some(sense => sense.definition || sense.meaningZh || sense.exampleText || sense.partOfSpeech || sense.personalExamples?.length)
     // An initially empty request has no reliable sense identity for text the
     // user subsequently writes. Keep that personal draft rather than guess.
     const merged = seeds.length ? mergeGenerated(latest, result, seeds) : hasPersonalInput
@@ -259,7 +267,9 @@ function applyLookupResult(result: LookupResult, word: string, requestedSource: 
     const selected = preferred ? result.entries.find(entry => entry.id === preferred.id) : result.entries.find(e => e.meaningZh) ?? result.entries[0]
     if (selected) {
       applyEntry(selected)
-      learningPriority.value = oldSenses.find(sense => sense.id === selected.id)?.learningPriority
+      const existing = oldSenses.find(sense => sense.id === selected.id)
+      learningPriority.value = existing?.learningPriority
+      personalExamples.value = existing?.personalExamples ?? []
       primaryChosen.value = preferred?.id === selected.id
     } else if (preferred) {
       // A dictionary refresh must not discard a chosen personal/older sense.
@@ -269,13 +279,17 @@ function applyLookupResult(result: LookupResult, word: string, requestedSource: 
     extraSenses.value = additions.map(sense => {
       const existing = oldSenses.find(old => old.id === sense.id)
       if (!existing) return sense
-      const next = { ...sense, sources: { ...sense.sources }, learningPriority: existing.learningPriority }
+      const next = { ...sense, sources: { ...sense.sources }, learningPriority: existing.learningPriority, personalExamples: existing.personalExamples }
       for (const field of senseTextFields) if (existing[field] && (existing.sources[field]?.modified || !existing.sources[field])) { next[field] = existing[field]; next.sources[field] = existing.sources[field] }
       return next
     })
     // Primary personal fields have already merged through applyEntry. Do not
     // retain its obsolete dictionary definition as a second copy of the sense.
-    for (const old of oldSenses.slice(1)) if (old.id !== primarySenseId.value && !extraSenses.value.some(sense => sense.id === old.id) && senseTextFields.some(field => old[field].trim() && (!old.sources[field] || old.sources[field]?.modified || old.sources[field]?.name === 'DeepSeek AI 生成'))) extraSenses.value.push(old)
+    for (const [index, old] of oldSenses.entries()) {
+      if (old.id === primarySenseId.value || extraSenses.value.some(sense => sense.id === old.id)) continue
+      const editedSense = index > 0 && senseTextFields.some(field => old[field].trim() && (!old.sources[field] || old.sources[field]?.modified || old.sources[field]?.name === 'DeepSeek AI 生成'))
+      if (old.personalExamples?.length || editedSense) extraSenses.value.push(old)
+    }
   }
   else {
     lookupError.value = result.warnings[0] ?? '暂未找到这个单词，可以检查拼写或手动填写。'
@@ -359,7 +373,8 @@ watch(lemma, (value, oldValue) => {
   lookupError.value = ''
   error.value = ''
   aiError.value = ''
-  extraSenses.value = []
+  extraSenses.value = props.word ? extraSenses.value.filter(sense => sense.personalExamples?.length) : []
+  if (!props.word) personalExamples.value = []
   primarySenseId.value = 'legacy'
   primaryChosen.value = false
   learningPriority.value = undefined
@@ -452,9 +467,10 @@ async function save(allowIncomplete = false) {
               <label>{{ t('中文核心释义') }} <span class="required">*</span><textarea v-model="meaningZh" required maxlength="500" rows="2" :placeholder="t('自动查询后填入，也可以修改')" @input="edited('meaningZh')" /><ContentCredit :credit="enrichment?.sources.meaningZh" /></label>
             </div>
             <div class="editor-field-grid editor-examples">
-              <label>{{ t('英文例句') }} <span class="required">*</span><textarea v-model="exampleText" required maxlength="2000" rows="3" :placeholder="t('查词后自动填入例句')" lang="en" @input="edited('exampleText')" /><ContentCredit :credit="enrichment?.sources.exampleText" /></label>
+              <label>{{ t('英文例句') }} <span v-if="needsPrimaryExample" class="required">*</span><textarea v-model="exampleText" :required="needsPrimaryExample" maxlength="2000" rows="3" :placeholder="t('查词后自动填入例句')" lang="en" @input="edited('exampleText')" /><ContentCredit :credit="enrichment?.sources.exampleText" /></label>
               <label>{{ t('例句翻译') }}<textarea v-model="exampleTranslation" maxlength="2000" rows="3" :placeholder="t('有译文时自动填入')" @input="edited('exampleTranslation')" /><ContentCredit :credit="enrichment?.sources.exampleTranslation" /></label>
             </div>
+            <PersonalExamplesEditor v-model="personalExamples" />
           </section>
           <section v-else class="editor-sense additional-sense">
             <div class="sense-heading"><h3>{{ t('词义 {0}', index + 1) }}</h3><button type="button" class="text-link" @click="extraSenses.splice(index - 1, 1)">{{ t('移除此词义') }}</button></div>
@@ -467,6 +483,7 @@ async function save(allowIncomplete = false) {
               <label>{{ t('词义 {0} 英文例句', index + 1) }}<textarea v-model="sense.exampleText" maxlength="2000" rows="3" lang="en" @input="editExtra(sense, 'exampleText')" /><ContentCredit :credit="sense.sources.exampleText" /></label>
               <label>{{ t('词义 {0} 例句翻译', index + 1) }}<textarea v-model="sense.exampleTranslation" maxlength="2000" rows="3" @input="editExtra(sense, 'exampleTranslation')" /><ContentCredit :credit="sense.sources.exampleTranslation" /></label>
             </div>
+            <PersonalExamplesEditor v-model="sense.personalExamples" />
           </section>
           </SenseGroups>
           <button type="button" class="btn btn-outline editor-add-sense" :disabled="aiBusy" @click="addSense"><AppIcon name="plus" :size="16" />{{ t('添加另一个词义') }}</button>
