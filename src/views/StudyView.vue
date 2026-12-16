@@ -3,12 +3,11 @@ import { t } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useLibrary } from '../stores/library'
-import { cardTypes, modeLabels, type CardType, type Rating, type ReviewInput } from '../domain/models'
-import type { ReviewCard } from '../domain/repository'
+import { cardTypes, modeLabels, type CardType, type Rating, type ReviewInput, type StudyCard, type Word } from '../domain/models'
 import { dueCards, isSpellingCorrect } from '../domain/learning'
 import { spellingDiff } from '../domain/spelling-diff'
 import { formatDate } from '../domain/format'
-import { buildStudyQueue, compareStudyCards, isLearningCard } from '../domain/study-queue'
+import { buildStudyQueue, compareStudyGroups, isLearningCard, type StudyGroup } from '../domain/study-queue'
 import { schedulerReady } from '../adapters/scheduler'
 import { audio, preferredAudioInfo } from '../adapters/audio'
 import { phoneticLabel, pronunciationFor } from '../domain/content'
@@ -24,14 +23,16 @@ const store = useLibrary()
 const cache = useAudioCache()
 const initialMode = cardTypes.includes(route.query.mode as CardType) ? route.query.mode as CardType : route.query.start === 'recognition' ? 'recognition' : 'all'
 const selected = ref<CardType | 'all'>(initialMode)
-const queue = ref<ReviewCard[]>([])
-const current = ref<ReviewCard>()
+type SessionItem = StudyGroup & { word: Word; retry?: boolean }
+const queue = ref<SessionItem[]>([])
+const current = ref<SessionItem>()
 const started = ref(false)
 const autoStart = route.query.start === 'recognition' || route.query.start === 'all'
 const starting = ref(autoStart)
 const complete = ref(0)
 const skipped = ref(0)
 const saving = ref(false)
+const advancing = ref(false)
 const answer = ref('')
 const revealed = ref(false)
 const correct = ref<boolean | null>(null)
@@ -56,10 +57,10 @@ let pendingSubmission: ReviewInput | null = null
 let audioGeneration = 0
 let alive = true
 let startInFlight = false
-let advancing = false
 let wakeTimer: ReturnType<typeof setTimeout> | undefined
 const index = computed(() => complete.value + skipped.value)
-const total = computed(() => index.value + queue.value.length + (current.value ? 1 : 0))
+const total = ref(0)
+const awaitingRecognition = computed(() => !!current.value?.recognition && current.value.card.cardType === 'listening')
 const answerDiff = computed(() => current.value && correct.value === false && !forgotten.value && originalAnswer.value !== null
   ? spellingDiff(originalAnswer.value, current.value.word.lemma) : null)
 const practiceDiff = computed(() => current.value && practiceResult.value === false && practice.value.trim()
@@ -113,14 +114,22 @@ async function prepare() {
 // Keep the active question stable. Due learning steps only join at a card
 // boundary, so a timer or cloud refresh never replaces an unfinished answer.
 async function advance() {
-  if (advancing || !alive || !started.value) return
-  advancing = true
+  if (advancing.value || !alive || !started.value) return
+  advancing.value = true
   clearTimeout(wakeTimer)
   try {
     const now = new Date()
     store.now = now
-    const next = queue.value.filter(item => Date.parse(item.card.dueAt) <= now.getTime())
-      .sort((a, b) => compareStudyCards(a.card, b.card))[0]
+    const previous = current.value
+    if (previous?.recognition && previous.card.cardType === 'listening') {
+      current.value = { ...previous, card: previous.recognition }
+      await prepare()
+      return
+    }
+    // Again retries follow the original questions in submission order,
+    // independent of the saved FSRS due time.
+    const next = queue.value.filter(item => !item.retry && Date.parse(item.card.dueAt) <= now.getTime())
+      .sort(compareStudyGroups)[0] ?? queue.value.find(item => item.retry)
     current.value = next
     if (next) {
       queue.value.splice(queue.value.findIndex(item => item.card.id === next.card.id), 1)
@@ -132,7 +141,7 @@ async function advance() {
         wakeTimer = setTimeout(() => { void advance().catch(showError) }, delay)
       }
     }
-  } finally { advancing = false }
+  } finally { advancing.value = false }
 }
 
 function showError(e: unknown) {
@@ -147,6 +156,10 @@ function end() {
   audio.stop()
 }
 
+function snapshotCard(card: StudyCard) {
+  return structuredClone({ ...card, fsrsState: { ...card.fsrsState } })
+}
+
 async function start() {
   if (startInFlight) return
   startInFlight = true
@@ -155,10 +168,12 @@ async function start() {
   try {
     await store.refresh()
     if (!alive) return
-    queue.value = available.value.flatMap(card => {
-      const word = store.data.words.find(w => w.id === card.wordId)
-      return word ? [{ card: structuredClone({ ...card, fsrsState: { ...card.fsrsState } }), word: { ...word, tags: [...word.tags] } }] : []
+    const words = new Map(store.data.words.map(word => [word.id, word]))
+    queue.value = selectedPlan.value.groups.map(({ card, recognition }) => {
+      const word = words.get(card.wordId)!
+      return { card: snapshotCard(card), recognition: recognition && snapshotCard(recognition), word: { ...word, tags: [...word.tags] } }
     })
+    total.value = available.value.length
     current.value = undefined
     complete.value = 0
     skipped.value = 0
@@ -205,7 +220,7 @@ async function play() {
 
 async function grade(rating: Rating) {
   const item = current.value
-  if (!item || !revealed.value || saving.value || (correct.value === false && rating !== 1)) return
+  if (!item || !revealed.value || saving.value || advancing.value || (correct.value === false && rating !== 1)) return
   if (pendingSubmission && pendingSubmission.rating !== rating) return
   saving.value = true
   error.value = ''
@@ -213,19 +228,20 @@ async function grade(rating: Rating) {
   try {
     const updated = await store.review(pendingSubmission, item)
     if (!alive) return
-    if (isLearningCard(updated)) queue.value.push({ card: updated, word: item.word })
+    if (!item.retry && (rating === 1 || (selected.value !== 'all' && isLearningCard(updated)))) {
+      queue.value.push({ card: updated, word: item.word, retry: rating === 1 })
+      total.value++
+    }
     complete.value++
     pendingSubmission = null
-    current.value = undefined
     await advance()
   } catch (e) { error.value = e instanceof Error ? e.message : '保存失败，请点击相同评级重试。' }
   finally { saving.value = false }
 }
 
 async function skip() {
-  if (saving.value) return
+  if (saving.value || advancing.value || !current.value) return
   skipped.value++
-  current.value = undefined
   await advance().catch(showError)
 }
 
@@ -279,7 +295,12 @@ watch(() => cache.revision, () => { if (current.value) void audio.prepare(pronun
     <div class="review-progress"><span>{{ t(modeLabels[current.card.cardType]) }}<small>{{ index + 1 }} / {{ total }}</small></span><button class="text-link" :disabled="saving" @click="end">{{ t('结束本轮') }}</button><div class="progress-track"><div :style="{ width: `${index / total * 100}%` }" /></div></div>
     <section class="panel review-card" :class="{ 'answer-revealed': revealed }">
       <span class="prompt-label">{{ current.card.cardType === 'recognition' ? t('回忆单词含义') : current.card.cardType === 'spelling' ? t('根据释义拼写单词') : t('听音拼写单词') }}</span>
-      <template v-if="current.card.cardType === 'recognition'"><h2 class="review-lemma" lang="en">{{ current.word.lemma }}</h2><p v-if="current.word.phonetic" class="muted">{{ current.word.phonetic }}<small class="block text-xs">{{ current.word.enrichment?.sources.phonetic ? phoneticLabel(current.word, t) : t('手动标注') }}</small></p><button class="btn btn-soft" :disabled="playing || preparingAudio" @click="play"><AppIcon name="sound" :size="18" />{{ playing ? t('播放中…') : t('播放发音') }}</button><button v-if="!revealed" ref="firstAction" class="btn btn-primary reveal-button" @click="reveal()">{{ t('显示答案') }}<AppIcon name="arrow" :size="18" /></button></template>
+      <template v-if="current.card.cardType === 'recognition'">
+        <h2 class="review-lemma" lang="en">{{ current.word.lemma }}</h2>
+        <p v-if="current.word.phonetic" class="muted">{{ current.word.phonetic }}<small class="block text-xs">{{ current.word.enrichment?.sources.phonetic ? phoneticLabel(current.word, t) : t('手动标注') }}</small></p>
+        <button class="btn btn-soft" :disabled="playing || preparingAudio" @click="play"><AppIcon name="sound" :size="18" />{{ playing ? t('播放中…') : t('播放发音') }}</button>
+        <button v-if="!revealed" ref="firstAction" class="btn btn-primary reveal-button" @click="reveal()">{{ current.recognition ? t('揭晓释义') : t('显示答案') }}<AppIcon name="arrow" :size="18" /></button>
+      </template>
       <template v-else>
         <template v-if="current.card.cardType === 'spelling'"><SpellingPrompt v-if="!revealed" :key="current.card.id" :word="current.word" /></template>
         <div v-else class="listening-prompt"><button ref="firstAction" class="listen-button" :disabled="playing || preparingAudio" :aria-label="t('播放听写发音')" @click="play"><AppIcon name="sound" :size="36" /></button><span>{{ playing ? t('仔细听…') : heard ? t('可以再次播放') : t('点击播放美式发音') }}</span><label class="speech-rate">{{ t('播放速度') }}<select v-model.number="rate" :aria-label="t('播放速度')"><option :value="0.7">{{ t('0.7× 慢速') }}</option><option :value="1">{{ t('1× 正常') }}</option><option :value="1.2">{{ t('1.2× 稍快') }}</option></select></label></div>
@@ -298,8 +319,10 @@ watch(() => cache.revision, () => { if (current.value) void audio.prepare(pronun
         </h2>
         <p v-if="current.card.cardType !== 'recognition' && current.word.phonetic" class="muted">{{ current.word.phonetic }}<small class="block text-xs">{{ phoneticLabel(current.word, t) }}</small></p>
         <button v-if="current.card.cardType === 'spelling'" class="btn btn-soft" :disabled="playing || preparingAudio" @click="play"><AppIcon name="sound" :size="17" />{{ playing ? t('播放中…') : t('播放发音') }}</button>
-        <SenseContent :key="current.card.id" :word="current.word" />
-        <WordFamily :key="current.card.id" :word="current.word" reviewing />
+        <template v-if="!awaitingRecognition">
+          <SenseContent :key="current.card.id" :word="current.word" />
+          <WordFamily :key="current.card.id" :word="current.word" reviewing />
+        </template>
         <form v-if="correct === false" class="retry-form" @submit.prevent="practiceAgain">
           <label class="sr-only" for="practice-input">{{ t('再次练习拼写') }}</label>
           <input id="practice-input" v-model="practice" lang="en" autocomplete="off" autocorrect="off" autocapitalize="none" :spellcheck="false" :placeholder="t('再拼一遍')" maxlength="200" @input="practiceResult = null" />
@@ -311,7 +334,10 @@ watch(() => cache.revision, () => { if (current.value) void audio.prepare(pronun
         </form>
       </div>
     </section>
-    <section v-if="revealed" class="rating-section" :aria-busy="saving"><div class="rating-grid" :class="{ 'only-again': correct === false }"><button v-for="r in ratings.filter(r => correct !== false || r.rating === 1)" :key="r.rating" :ref="el => { if (r.rating === 1) firstAction = el as HTMLButtonElement }" class="rating-button" :class="`rating-${r.rating}`" lang="en" :aria-keyshortcuts="String(r.rating)" :disabled="saving || (!!pendingSubmission && pendingSubmission.rating !== r.rating)" @click="grade(r.rating)">{{ r.en }}</button></div></section>
-    <div class="review-bottom"><span><AppIcon name="sound" :size="16" />{{ t('{0} · Alt + P 播放', t(audioInfo.label)) }}</span><button class="text-link" :disabled="saving" @click="skip">{{ t('跳过此卡片 →') }}</button></div>
+    <section v-if="revealed" class="rating-section" :aria-busy="saving" :aria-labelledby="current.recognition ? 'rating-heading' : undefined">
+      <h2 v-if="current.recognition" id="rating-heading" class="mb-2 text-sm">{{ awaitingRecognition ? t('听写评分') : t('词义评分') }}</h2>
+      <div class="rating-grid" :class="{ 'only-again': correct === false }"><button v-for="r in ratings.filter(r => correct !== false || r.rating === 1)" :key="r.rating" :ref="el => { if (r.rating === 1) firstAction = el as HTMLButtonElement }" class="rating-button" :class="`rating-${r.rating}`" lang="en" :aria-keyshortcuts="String(r.rating)" :disabled="saving || advancing || (!!pendingSubmission && pendingSubmission.rating !== r.rating)" @click="grade(r.rating)">{{ r.en }}</button></div>
+    </section>
+    <div class="review-bottom"><span><AppIcon name="sound" :size="16" />{{ t('{0} · Alt + P 播放', t(audioInfo.label)) }}</span><button class="text-link" :disabled="saving || advancing" @click="skip">{{ t('跳过此卡片 →') }}</button></div>
   </div>
 </template>

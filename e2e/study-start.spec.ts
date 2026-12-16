@@ -76,7 +76,7 @@ test('a failed auto-start returns to the selector and can be retried', async ({ 
     await expect(page.getByRole('alert')).toHaveText('测试同步失败，请重试。')
     await expect(page.getByRole('heading', { name: '选择训练', exact: true })).toBeVisible()
     await expect(page.getByRole('status', { name: '正在准备复习' })).toHaveCount(0)
-    await page.getByRole('button', { name: '开始练习 · 1 张卡片', exact: true }).click()
+    await page.getByRole('button', { name: '开始练习 · 2 张卡片', exact: true }).click()
     await expect(page.getByLabel('英文拼写', { exact: true })).toBeVisible()
   } finally { await release(page) }
 })

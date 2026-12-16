@@ -126,7 +126,7 @@ test('actual reviews count a word once; archiving preserves totals and permanent
   await page.getByLabel('英文拼写', { exact: true }).fill('wrong')
   await page.getByRole('button', { name: '检查拼写' }).click()
   await page.getByRole('button', { name: /Again/ }).click()
-  await expect(page.getByText('已保存 1 次复习')).toBeVisible()
+  await expect(page.locator('.review-progress')).toContainText('2 / 2')
   await page.goto('/study?mode=recognition')
   await page.getByRole('button', { name: '开始练习' }).click()
   await page.getByRole('button', { name: '显示答案', exact: true }).click()

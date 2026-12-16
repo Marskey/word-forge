@@ -233,7 +233,7 @@ test('commuter is tested on its own; family references stay hidden until reveal 
   expect(await snapshot(page)).toEqual(collected)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByRole('button', { name: /Again/ }).click()
-  await expect(page.getByText('已保存 1 次复习')).toBeVisible()
+  await expect(page.locator('.review-progress')).toContainText('2 / 2')
   const reviewed = await snapshot(page)
   expect(reviewed.events).toHaveLength(1)
   expect(reviewed.events[0]).toMatchObject({ answerText: 'commute', isCorrect: false, rating: 1 })
