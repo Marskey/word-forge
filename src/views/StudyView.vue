@@ -229,7 +229,14 @@ async function grade(rating: Rating) {
     const updated = await store.review(pendingSubmission, item)
     if (!alive) return
     if (!item.retry && (rating === 1 || (selected.value !== 'all' && isLearningCard(updated)))) {
-      queue.value.push({ card: updated, word: item.word, retry: rating === 1 })
+      // Paired grades are consecutive. Rebuild the pair only if both cards need a retry.
+      const last = queue.value.at(-1)
+      if (updated.cardType === 'recognition' && last?.retry && last.card.cardType === 'listening'
+        && last.card.wordId === updated.wordId) {
+        last.recognition = updated
+      } else {
+        queue.value.push({ card: updated, word: item.word, retry: rating === 1 })
+      }
       total.value++
     }
     complete.value++

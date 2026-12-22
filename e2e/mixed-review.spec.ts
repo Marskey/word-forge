@@ -100,6 +100,29 @@ test('mixed review hides meaning until recall, saves both grades, and finishes t
   expect((await snapshot(page)).events).toHaveLength(2)
 })
 
+test('mixed review keeps meaning hidden when both cards repeat after Again', async ({ page }) => {
+  await addWord(page)
+  await page.goto('/study?start=all')
+  const meaning = page.getByRole('heading', { name: '冥想；沉思' })
+  for (const progress of ['1 / 2', '3 / 4']) {
+    await expect(page.locator('.review-progress')).toContainText(progress)
+    await page.getByRole('button', { name: '播放听写发音' }).click()
+    await page.getByRole('button', { name: '想不起来', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'meditate', exact: true })).toBeVisible()
+    await expect(meaning).toHaveCount(0)
+    await expect(page.locator('.sense-list, .word-family-panel, .example-box')).toHaveCount(0)
+    await page.getByRole('region', { name: '听写评分' }).getByRole('button', { name: 'Again' }).click()
+    await expect(page.getByRole('button', { name: '揭晓释义' })).toBeVisible()
+    await expect(meaning).toHaveCount(0)
+    await page.getByRole('button', { name: '揭晓释义' }).click()
+    await expect(meaning).toBeVisible()
+    await page.getByRole('region', { name: '词义评分' }).getByRole('button', { name: 'Again' }).click()
+  }
+  await expect(page.getByText('已保存 4 次复习')).toBeVisible()
+  const { events } = await snapshot(page)
+  expect(events.map(event => event.mode).sort()).toEqual(['listening', 'listening', 'recognition', 'recognition'])
+})
+
 test('skipping dictation opens the same word for recall and ending there saves only completed steps', async ({ page }) => {
   await addWord(page)
   await page.clock.setFixedTime(new Date(now.getTime() + 60000))

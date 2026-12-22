@@ -166,6 +166,7 @@ test('home and navigation keep completed words out of mixed review until local m
   await page.getByRole('button', { name: '播放听写发音' }).click()
   await page.clock.runFor(10)
   await page.getByRole('button', { name: '想不起来', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '冥想', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Again' }).click()
   await expect(page.getByRole('heading', { name: '本轮已完成' })).toBeVisible()
   await page.goto('/')
