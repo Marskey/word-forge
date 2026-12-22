@@ -30,7 +30,11 @@ export function compareStudyGroups(a: StudyGroup, b: StudyGroup): number {
   return compareStudyCards(priorityCard(a), priorityCard(b))
 }
 
-function mixedGroups(candidates: StudyCard[]): StudyGroup[] {
+function mixedGroups(candidates: StudyCard[], now: Date): StudyGroup[] {
+  // A card due before yesterday has waited at least two local calendar days.
+  const yesterday = new Date(now)
+  yesterday.setDate(yesterday.getDate() - 1)
+  const startOfYesterday = yesterday.setHours(0, 0, 0, 0)
   const byWord = new Map<string, StudyCard[]>()
   for (const card of candidates) {
     const siblings = byWord.get(card.wordId)
@@ -38,14 +42,14 @@ function mixedGroups(candidates: StudyCard[]): StudyGroup[] {
     else byWord.set(card.wordId, [card])
   }
   return Array.from(byWord.values(), siblings => {
-    const first = siblings[0]!
+    const oldest = siblings.reduce((a, b) => Date.parse(a.dueAt) <= Date.parse(b.dueAt) ? a : b)
+    const first = Date.parse(oldest.dueAt) < startOfYesterday ? oldest : siblings[0]!
     const listening = siblings.find(card => card.cardType === 'listening')
     const recognition = siblings.find(card => card.cardType === 'recognition')
-    // Start a pair at the priority of its more urgent card. An older or
-    // relearning meaning-to-spelling card still gets its turn.
+    // Either half can win the slot for the pair, including by overdue age.
     if (listening && recognition) {
       const pair = { card: listening, recognition }
-      if (compareDuePriority(first, priorityCard(pair)) === 0) return pair
+      if (first.cardType !== 'spelling' || compareDuePriority(first, priorityCard(pair)) === 0) return pair
     }
     return { card: first }
   }).sort(compareStudyGroups)
@@ -84,7 +88,7 @@ export function buildStudyQueue(snapshot: Snapshot, now: Date, mode: CardType | 
     }
     return Number.isFinite(availableAt)
   }).sort(compareStudyCards)
-  const groups: StudyGroup[] = mode === 'all' ? mixedGroups(candidates) : candidates.map(card => ({ card }))
+  const groups: StudyGroup[] = mode === 'all' ? mixedGroups(candidates, now) : candidates.map(card => ({ card }))
   const cards = groups.flatMap(({ card, recognition }) => recognition ? [card, recognition] : [card])
   return { groups, cards, deferredCount: dueCount - cards.length, coolingCount, nextAvailableAt: Number.isFinite(nextAvailable) ? new Date(nextAvailable).toISOString() : null }
 }

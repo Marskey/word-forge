@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LocalRepository } from '../src/adapters/database'
 import { AudioCacheRepository } from '../src/adapters/audio-cache'
 import { createBackup } from '../src/adapters/backup'
+import { schedulerVersion } from '../src/adapters/scheduler'
 import { createPortableBackup, importData, prepareImport } from '../src/adapters/data-transfer'
 import { mwAudioCredit } from './fixtures/backup'
 import { parseWordList, validateSnapshot } from '../src/domain/import-data'
@@ -69,7 +70,10 @@ describe('backup restore', () => {
   it('restores old JSON backups, complete FSRS states, history and remapped relationships', async () => {
     const source = await reviewedSnapshot()
     const target = library()
-    const data = await prepareImport(JSON.stringify(createBackup(source)), 'backup.json')
+    const legacy = 'ts-fsrs@6.0.0/FSRS-7/retention-0.9/steps-1m-10m/v1'
+    const backup = createBackup(source)
+    backup.events[0]!.schedulerVersion = legacy
+    const data = await prepareImport(JSON.stringify({ ...backup, schedulerVersion: legacy }), 'backup.json')
     expect(await importData(data, target, cache())).toMatchObject({ added: 1, skipped: 0, events: 1, audioError: '' })
     const restored = await target.snapshot()
     const sourceCard = source.cards.find(card => card.cardType === 'spelling')!
@@ -81,7 +85,10 @@ describe('backup restore', () => {
     await target.review({ id: crypto.randomUUID(), cardId: targetCard.id, expectedVersion: 1, reviewedAt: new Date(Date.parse(targetCard.dueAt) + 1000).toISOString(), answerText: 'meditate', isCorrect: true, rating: 3, responseMs: 123.5 })
     const continued = await target.snapshot()
     expect(continued.cards.find(card => card.id === targetCard.id)?.reviewCount).toBe(2)
-    expect((await prepareImport(JSON.stringify(createBackup(continued)), 'backup.json')).snapshot.events).toHaveLength(2)
+    const exported = createBackup(continued)
+    expect(exported.schedulerVersion).toBe(schedulerVersion)
+    const roundTrip = await prepareImport(JSON.stringify(exported), 'backup.json')
+    expect(roundTrip.snapshot.events.map(e => e.schedulerVersion).sort()).toEqual([legacy, schedulerVersion].sort())
   })
   it('keeps existing archived words, content and progress when repeatedly importing', async () => {
     const target = library()

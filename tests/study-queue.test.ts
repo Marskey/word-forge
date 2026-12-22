@@ -89,6 +89,27 @@ describe('mixed review without same-word answer cues', () => {
       expect(buildStudyQueue(data, new Date(time(720))).cards.map(card => card.id)).toEqual([failed.id])
     }
   })
+  it('protects spelling from repeated listening failures starting on the second local day after its due date', () => {
+    const data = snapshot('meditate')
+    const listening = data.cards.find(card => card.cardType === 'listening')!
+    const meaning = data.cards.find(card => card.cardType === 'recognition')!
+    meaning.dueAt = time(5000)
+    Object.assign(listening, { stage: 'learning', lastReviewAt: time(0), dueAt: time(1) })
+    expect(buildStudyQueue(data, new Date(time(1440))).cards).toEqual([listening])
+    Object.assign(listening, { lastReviewAt: time(1440), dueAt: time(1441) })
+    expect(buildStudyQueue(data, new Date(time(2159))).cards).toEqual([])
+    const dayThree = new Date(time(2160))
+    expect(buildStudyQueue(data, dayThree).cards.map(c => c.cardType)).toEqual(['spelling'])
+    expect(buildStudyQueue(data, dayThree, 'listening').cards).toEqual([listening])
+  })
+  it('keeps an overdue recognition card paired with listening when spelling is relearning', () => {
+    const data = snapshot('meditate')
+    data.cards.find(card => card.cardType === 'recognition')!.dueAt = time(-3 * 1440)
+    Object.assign(data.cards.find(card => card.cardType === 'spelling')!, { stage: 'relearning', dueAt: time(-2 * 1440) })
+    const before = structuredClone(data)
+    expect(buildStudyQueue(data, now).cards.map(c => c.cardType)).toEqual(['listening', 'recognition'])
+    expect(data).toEqual(before)
+  })
   it('reports local midnight for a reviewed word with a same-day learning step', () => {
     const data = snapshot('meditate')
     Object.assign(data.cards.find(card => card.cardType === 'spelling')!, { stage: 'learning', lastReviewAt: time(0), dueAt: time(1) })

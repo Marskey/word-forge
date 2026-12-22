@@ -1,11 +1,21 @@
 import { DefaultScheduler, State, type DefaultSchedulerCard } from 'ts-fsrs'
 import type { CardStage, Rating, SchedulerState, StudyCard } from '../domain/models'
 
-export const schedulerVersion = 'ts-fsrs@6.0.0/FSRS-7/retention-0.9/steps-1m-10m/v1'
-let instance: ReturnType<typeof DefaultScheduler> | undefined
+// The cloud import RPC identifies the unchanged FSRS-7 state format by its original version.
+export const schedulerStateVersion = 'ts-fsrs@6.0.0/FSRS-7/retention-0.9/steps-1m-10m/v1'
+const desiredRetention = 0.92
+const firstEasyDays = 14
+export const schedulerVersion = `ts-fsrs@6.0.0/FSRS-7/retention-${desiredRetention}/steps-1m-10m/first-easy-${firstEasyDays}d/v2`
+
+function createScheduler(maximumInterval?: number) {
+  return DefaultScheduler({ version: 'FSRS-7', desiredRetention, maximumInterval, enableFuzz: false, learningSteps: ['1m', '10m'], relearningSteps: ['10m'] })
+}
+
+let instance: ReturnType<typeof createScheduler> | undefined
+let initial: ReturnType<typeof createScheduler> | undefined
 
 export function schedulerReady() {
-  instance ??= DefaultScheduler({ version: 'FSRS-7', desiredRetention: 0.9, enableFuzz: false, learningSteps: ['1m', '10m'], relearningSteps: ['10m'] })
+  instance ??= createScheduler()
   return instance
 }
 
@@ -48,9 +58,12 @@ export async function createSchedule(now: Date) {
 
 export async function schedulerAdapter() {
   const scheduler = await schedulerReady()
+  // Use FSRS's own cap so dueAt, scheduledDays and previews stay consistent.
+  const firstReview = await (initial ??= createScheduler(firstEasyDays))
+  const forCard = (state: SchedulerState) => state.state === State.New ? firstReview : scheduler
   return {
     review(state: SchedulerState, rating: Rating, now: Date) {
-      const result = scheduler.review({ card: hydrate(state), grade: rating, now })
+      const result = forCard(state).review({ card: hydrate(state), grade: rating, now })
       return {
         fsrsState: serialize(result.card),
         dueAt: result.card.dueAt.toISOString(),
@@ -59,7 +72,7 @@ export async function schedulerAdapter() {
       }
     },
     preview(state: SchedulerState, now: Date) {
-      return Array.from(scheduler.preview({ card: hydrate(state), now }), item => ({ rating: item.grade as Rating, dueAt: item.card.dueAt.toISOString() }))
+      return Array.from(forCard(state).preview({ card: hydrate(state), now }), item => ({ rating: item.grade as Rating, dueAt: item.card.dueAt.toISOString() }))
     },
   }
 }

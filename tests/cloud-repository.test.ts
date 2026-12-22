@@ -86,7 +86,7 @@ describe('cloud repository', () => {
   it('submits an event and versioned schedule together without mutating the local snapshot', async () => {
     const source = await fixture(), before = structuredClone(source), c = client(source), input = await inputFor(source)
     c.rpc.mockImplementation(async (name, args) => ({ data: name === 'submit_review' ? (args as { p_event: unknown }).p_event : raw(source), error: null }))
-    expect(await c.repo.review(input)).toMatchObject({ id: input.id, rating: 3 })
+    expect(await c.repo.review(input)).toMatchObject({ id: input.id, rating: 3, schedulerVersion })
     expect(c.rpc).toHaveBeenLastCalledWith('submit_review', expect.objectContaining({ p_expected_version: 0, p_stage: 'review', p_fsrs_state: expect.objectContaining({ reps: 1, cardId: input.cardId }) }))
     expect(source).toEqual(before)
   })
@@ -128,11 +128,25 @@ describe('cloud repository', () => {
     await expect(c.repo.snapshot()).rejects.toThrow('账号已切换')
     expect(c.headers).toHaveBeenCalledWith('Authorization', `Bearer token-for-${userId}`)
   })
-  it('imports complete schedules and events without using a full-snapshot overwrite', async () => {
+  it('sends the same 14-day due date in the new Easy card and its FSRS state', async () => {
+    const source = await fixture(), c = client(source)
+    const input = { ...await inputFor(source), rating: 4 as const }
+    c.rpc.mockImplementationOnce(async (_name, args) => {
+      const { p_event, p_due_at, p_fsrs_state, p_stage } = args as Record<string, unknown>
+      expect(p_due_at).toBe(new Date(Date.parse(input.reviewedAt) + 14 * 86400000).toISOString())
+      expect(p_fsrs_state).toMatchObject({ scheduledDays: 14, dueAt: p_due_at })
+      expect(p_stage).toBe('review')
+      return { data: p_event, error: null }
+    })
+    const card = source.cards.find(c => c.id === input.cardId)!
+    const event = await c.repo.review(input, { card, word: source.words[0]! })
+    expect(event.schedulerVersion).toBe(schedulerVersion)
+  })
+  it('imports complete schedules using the existing cloud state format', async () => {
     const source = await fixture(), c = client(source)
     c.rpc.mockResolvedValue({ data: { added: 1, skipped: 0, events: 0 }, error: null })
     expect(await c.repo.importSnapshot(source)).toEqual({ added: 1, skipped: 0, events: 0 })
-    expect(c.rpc).toHaveBeenCalledWith('wordforge_import', { p_snapshot: raw(source), p_scheduler_version: schedulerVersion })
+    expect(c.rpc).toHaveBeenCalledWith('wordforge_import', { p_snapshot: raw(source), p_scheduler_version: 'ts-fsrs@6.0.0/FSRS-7/retention-0.9/steps-1m-10m/v1' })
   })
   it('replaces only the account cache atomically and removes deleted cloud records', async () => {
     const local = new LocalRepository(`cloud-cache-${crypto.randomUUID()}`)

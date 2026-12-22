@@ -4,7 +4,7 @@ import { cardTypes, type ReviewEvent, type ReviewInput, type Snapshot, type Stud
 import type { LibraryRepository, ReviewCard } from '../domain/repository'
 import { isSpellingCorrect, validateWord } from '../domain/learning'
 import { validateSnapshot } from '../domain/import-data'
-import { createSchedule, schedulerAdapter, schedulerVersion, validateImportedSchedule } from './scheduler'
+import { createSchedule, schedulerAdapter, schedulerStateVersion, schedulerVersion, validateImportedSchedule } from './scheduler'
 
 type Row = Record<string, unknown>
 function row(value: unknown): Row {
@@ -132,7 +132,7 @@ export class CloudRepository implements LibraryRepository {
   async importSnapshot(value: Snapshot): Promise<{ added: number; skipped: number; events: number }> {
     const snapshot = validateSnapshot(value)
     snapshot.cards.forEach(validateImportedSchedule)
-    const result = row(await this.rpc('wordforge_import', { p_snapshot: { words: snapshot.words.map(toCloudWord), cards: snapshot.cards.map(toCloudCard), events: snapshot.events.map(toCloudEvent) }, p_scheduler_version: schedulerVersion }))
+    const result = row(await this.rpc('wordforge_import', { p_snapshot: { words: snapshot.words.map(toCloudWord), cards: snapshot.cards.map(toCloudCard), events: snapshot.events.map(toCloudEvent) }, p_scheduler_version: schedulerStateVersion }))
     if (![result.added, result.skipped, result.events].every(n => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)) throw new Error('云端导入结果无效，请刷新词库确认。')
     return result as { added: number; skipped: number; events: number }
   }

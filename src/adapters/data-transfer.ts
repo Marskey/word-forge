@@ -5,7 +5,7 @@ import { recordingUrl } from '../domain/audio-cache'
 import { decodeAudio, maxBackupBytes, parseWordList, validateAudio, validateSnapshot, type ImportData } from '../domain/import-data'
 import { audioCacheRepository, type AudioCacheRepository } from './audio-cache'
 import { createBackup } from './backup'
-import { createSchedule, schedulerVersion, validateImportedSchedule } from './scheduler'
+import { createSchedule, schedulerStateVersion, schedulerVersion, validateImportedSchedule } from './scheduler'
 import { repository } from './database'
 import type { LibraryRepository } from '../domain/repository'
 
@@ -31,7 +31,7 @@ export async function prepareImport(input: string, filename: string): Promise<Im
     try { raw = JSON.parse(input.replace(/^\uFEFF/, '')) as Record<string, unknown> }
     catch { throw new Error('JSON 文件无法读取，请选择完整的 WordForge 备份。') }
     if (!raw || raw.format !== 'wordforge-backup' || typeof raw.schemaVersion !== 'number' || ![2, 3].includes(raw.schemaVersion)) throw new Error('不支持此备份格式或版本。')
-    if (raw.schedulerVersion !== schedulerVersion) throw new Error('此备份的调度版本与当前应用不兼容，请使用匹配的 WordForge 版本。')
+    if (raw.schedulerVersion !== schedulerVersion && raw.schedulerVersion !== schedulerStateVersion) throw new Error('此备份的调度版本与当前应用不兼容，请使用匹配的 WordForge 版本。')
     const snapshot = validateSnapshot(raw)
     snapshot.cards.forEach(validateImportedSchedule)
     const audio = raw.schemaVersion === 3 ? decodeAudio(raw.audio) : []
