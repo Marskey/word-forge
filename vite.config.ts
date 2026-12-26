@@ -29,11 +29,13 @@ function dictionaryApi(env: ApiEnvironment): Plugin {
   function install(server: { middlewares: { use: (handler: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void } }) {
     server.middlewares.use((req, res, next) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
-      if (!['/api/dictionary', '/api/pronunciation', '/api/local-dictionary'].includes(url.pathname)) { next(); return }
+      const localDictionaryFile = url.pathname.startsWith('/dictionary/') ? decodeURIComponent(url.pathname.slice('/dictionary/'.length)) : undefined
+      if (!['/api/dictionary', '/api/pronunciation', '/api/local-dictionary'].includes(url.pathname) && localDictionaryFile === undefined) { next(); return }
       const controller = new AbortController()
       res.on('close', () => { if (!res.writableEnded) controller.abort() })
       void (async () => {
-        const request = new Request(url, { method: req.method, signal: controller.signal,
+        const target = localDictionaryFile === undefined ? url : new URL(`/api/local-dictionary?file=${encodeURIComponent(localDictionaryFile)}`, url)
+        const request = new Request(target, { method: req.method, signal: controller.signal,
           headers: req.headers.authorization ? { Authorization: req.headers.authorization } : {} })
         return handleApi(request, { ...env, MW_DICTIONARY: {
           async get(file) {

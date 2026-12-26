@@ -29,9 +29,9 @@ test('checks, resumes and reads all locally exported MW shards offline', async (
   const manifest = JSON.parse(readFileSync(directory + '/manifest.json', 'utf8'))
   const requests = new Map<string, number>()
   const broken = manifest.shards[1] + '.gz'
-  await page.route('**/api/local-dictionary?**', route => {
+  await page.route('**/dictionary/**', route => {
     expect(route.request().headers().authorization).toMatch(/^Bearer /)
-    const file = new URL(route.request().url()).searchParams.get('file')!
+    const file = new URL(route.request().url()).pathname.split('/').at(-1)!
     expect(file).toMatch(/^(manifest\.json|[0-9a-f]{64}\.gz)$/)
     const count = (requests.get(file) ?? 0) + 1
     requests.set(file, count)
@@ -89,8 +89,8 @@ test('checks, resumes and reads all locally exported MW shards offline', async (
 test('adding a word saves local bilingual senses without waiting for examples or an online dictionary', async ({ page }) => {
   test.skip(!existsSync(directory + '/manifest.json') || !JSON.parse(readFileSync(directory + '/manifest.json', 'utf8')).translatedDefinitions)
   const calls: string[] = []
-  await page.route('**/api/local-dictionary?**', route => {
-    const file = new URL(route.request().url()).searchParams.get('file')!
+  await page.route('**/dictionary/**', route => {
+    const file = new URL(route.request().url()).pathname.split('/').at(-1)!
     return route.fulfill({ body: readFileSync(directory + '/' + file) })
   })
   await page.route('**/api/learning-content?capabilities=1', route => route.fulfill({ json: { configured: false, model: '', promptVersion: '' } }))

@@ -54,7 +54,7 @@ npx wrangler pages deploy dist --project-name word-forge --branch main
 ## 验收与排查
 
 - 未登录访问首页、词库、详情、复习和设置，均应进入登录页，导航和学习内容不显示。登录后恢复原目标页，退出后浏览器后退也不能重新打开学习页面。
-- 未携带有效登录令牌直接请求 `/api/dictionary`、`/api/pronunciation`、`/api/local-dictionary`、`/api/learning-content`（含 capabilities 查询），均返回 401，不访问上游。
+- 未携带有效登录令牌直接请求 `/api/dictionary`、`/api/pronunciation`、`/dictionary/manifest.json`、`/api/learning-content`（含 capabilities 查询），均返回 401，不访问上游。
 - 名单中的已确认账号登录后可以调用；未在名单中的账号收到“当前账号没有 AI 使用权限”。只在 Supabase 创建用户不会自动赋予 AI 权限。
 - 删除名单中的邮箱并重新部署后，该账号后续 AI 请求会被拒绝。其他账号不会复用它的浏览器 AI 缓存。
 - 提示“AI 访问权限尚未配置”：检查 Cloudflare 的三个服务端变量及部署环境。页面仍显示账号未配置：检查本地两个 `VITE_` 变量并重新构建上传。

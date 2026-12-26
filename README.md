@@ -105,7 +105,7 @@ src/
     scheduler.ts     唯一解释 ts-fsrs API/状态结构的适配层
     audio.ts         在线录音、Web Speech 后备
     buffered-audio.ts 用户点击时激活原生 Audio、同一响应播放及取消
-    local-dictionary.ts   Merriam-Webster 分片查询与全量下载
+    local-dictionary.ts   Merriam-Webster 静态分片查询与全量下载
     dictionary.ts    同源查词客户端、取消与超时
     backup.ts        保留来源与许可的 JSON 导出
     data-transfer.ts 批量导词与备份恢复

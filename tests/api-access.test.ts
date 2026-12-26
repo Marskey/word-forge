@@ -3,6 +3,7 @@ import { handleApi } from '../server/api'
 import { onRequest as dictionary } from '../functions/api/dictionary'
 import { onRequest as pronunciation } from '../functions/api/pronunciation'
 import { onRequest as localDictionary } from '../functions/api/local-dictionary'
+import { onRequest as staticDictionary } from '../functions/dictionary/[file]'
 import { accountFetch } from '../src/adapters/api'
 
 const state = vi.hoisted(() => ({ token: 'header.payload.signature', expired: false }))
@@ -38,6 +39,25 @@ describe('authenticated API entry points', () => {
   it('does not expose a generation endpoint', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => Response.json(user))
     expect((await handleApi(request('/api/learning-content', state.token), env, fetcher)).status).toBe(404)
+  })
+})
+
+describe('authenticated static dictionary files', () => {
+  it('rejects an invalid static dictionary filename before authentication', async () => {
+    const response = await staticDictionary({ request: request('/dictionary/not-a-shard'), env,
+      next: vi.fn(async () => new Response('unexpected')) })
+    expect(response.status).toBe(400)
+  })
+
+  it('authenticates before forwarding a valid static file and adds long-lived shard caching', async () => {
+    const next = vi.fn(async () => new Response('gzip', { headers: { 'Content-Type': 'application/gzip' } }))
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json(user)))
+    const hash = 'a'.repeat(64)
+    const response = await staticDictionary({ request: request('/dictionary/' + hash + '.gz', state.token), env, next })
+    expect(response.status).toBe(200)
+    expect(next).toHaveBeenCalledOnce()
+    expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
   })
 })
 describe('browser API authorization', () => {

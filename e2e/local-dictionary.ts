@@ -10,8 +10,8 @@ export async function serveDictionary(page: Page, words: Record<string, Dictiona
   const translatedExamples = Object.values(words).flat().filter(([kind, , zh]) => kind === 'vi' && zh).length
   const body = gzipSync(JSON.stringify({ entries, forms: {} }))
   const hash = createHash('sha256').update(body).digest('hex')
-  await page.route('**/api/local-dictionary?**', route => {
-    const file = new URL(route.request().url()).searchParams.get('file')
+  await page.route('**/dictionary/**', route => {
+    const file = new URL(route.request().url()).pathname.split('/').at(-1)
     if (file === 'manifest.json') return route.fulfill({ json: { format: 1, translatedDefinitions, translatedExamples, entries: Object.keys(entries).length, bytes: body.length, shards: [hash] } })
     return file === hash + '.gz' ? route.fulfill({ body }) : route.abort()
   })

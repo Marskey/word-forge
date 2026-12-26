@@ -604,7 +604,7 @@ test('dismissing a pending lookup prevents late results from replacing a differe
   await setup(page)
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
-  await page.route('**/api/local-dictionary?**', async route => {
+  await page.route('**/dictionary/**', async route => {
     await gate
     await route.fallback().catch(() => undefined)
   }, { times: 1 })
@@ -715,7 +715,7 @@ test('changing the collected spelling performs a new lookup and clears the previ
 
 test('collection after a local lookup failure still tries the online dictionary and allows retry', async ({ page }) => {
   await setup(page)
-  await page.route('**/api/local-dictionary?**', route => route.fulfill({ status: 503 }))
+  await page.route('**/dictionary/**', route => route.fulfill({ status: 503 }))
   let calls = 0
   await page.route('**/api/dictionary?**', route => { calls++; return route.fulfill({ status: 502, json: { error: '本次查词服务暂不可用。' } }) })
   await currentContent(page).getByTestId('oxford-sentence').getByRole('button', { name: '查询单词 meditate', exact: true }).click()

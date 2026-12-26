@@ -27,12 +27,12 @@ npm run dictionary:export -- "$source_db" --translations .local-data/mw-zh.sqlit
 
 独立的 `.local-data/mw-zh.sqlite` 保存译文和对应原文。导出时仅为编号、词头、词性和英文释义都匹配的义项添加中文。原始数据库不变，省略 `--translations` 会导出纯英文包。已安装纯英文包的设备在联网时按需读取双语分片，可在设置中点击“更新词典”用于离线查词。查词时无需调用翻译服务，本地词库不改写已收藏的单词。
 
-### Cloudflare Pages 与私有 R2
+### Cloudflare Pages 静态词典
 
-1. 确认有权向目标用户提供这份词典。Android 数据提取结果不附带再分发授权。创建专用 R2 存储桶，保持公开访问关闭。
-2. 将 `.local-data/merriam-webster/` 中清单引用的全部 `.gz` 上传到桶根目录，最后上传 `manifest.json`。首次导出共 65 个文件，可通过 R2 控制台上传。保留压缩字节，不解压。更新时保留旧分片直到旧客户端不再使用。
-3. 在 Pages 项目的 Settings → Bindings 添加 R2 bucket，变量名为 `MW_DICTIONARY`，绑定到该桶并重新部署。预览环境需要单独绑定。保留下文的 Supabase 服务端配置。分片读取走 `/api/local-dictionary?file=...`，未登录返回 401，缺少绑定或文件返回 404。GitHub Actions 只发布应用和 Functions。
-4. 升级双语词典时，下载完成后才切换离线清单。缓存校验失败或下载中断可以继续下载。手动添加和收藏都优先使用本地释义，没有对应词头的释义或分片不可用时再使用下文的在线接口。
+1. 确认有权向目标用户提供这份词典。Android 数据提取结果不附带再分发授权。词典分片会随 Pages 构建发布到 `public/dictionary/`，因此 Git 仓库和 Pages 项目必须按你的授权范围管理。
+2. `manifest.json` 和清单引用的 64 个 `.gz` 分片会被复制到 `dist/dictionary/`。GitHub Actions 发布 Pages 时会一并上传，不需要 R2、R2 订阅或额外绑定。
+3. Pages Function `functions/dictionary/[file].ts` 会在静态文件前验证登录令牌。浏览器请求使用 `/dictionary/manifest.json` 和 `/dictionary/<sha256>.gz`，未登录返回 401，文件名不符合清单格式返回 400。
+4. 升级词典时替换 `public/dictionary/` 中的清单和分片后重新构建部署。分片按 SHA-256 命名，客户端下载后会校验内容，完整下载完成才切换清单。旧客户端继续使用已保存的 IndexedDB 分片。
 
 ## 自动查词（需要登录）
 

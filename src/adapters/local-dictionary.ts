@@ -27,8 +27,9 @@ function addsTranslations(latest: Manifest, installed: Manifest) {
 }
 
 const storageName = 'wordforge:merriam-webster-v1'
-const url = (file: string) => `/api/local-dictionary?file=${file}`
+const url = (file: string) => `/dictionary/${file}`
 const manifestUrl = url('manifest.json')
+const legacyManifestUrl = '/api/local-dictionary?file=manifest.json'
 const memory = new Map<string, Shard>()
 let manifest: Manifest | undefined
 let generation = 0
@@ -108,9 +109,13 @@ function cached<T>(key: string): Promise<T | undefined> {
   return files<T>('readonly', store => store.get(key)).catch(() => undefined)
 }
 
+async function installedManifest(): Promise<Manifest | undefined> {
+  return await cached<Manifest>(manifestUrl) ?? await cached<Manifest>(legacyManifestUrl)
+}
+
 async function loadManifest(signal?: AbortSignal) {
   const current = generation
-  const installed = await cached<Manifest>(manifestUrl)
+  const installed = await installedManifest()
   let data = installed ?? await readManifest(await fetchFile(manifestUrl, signal))
   if (installed && !installed.translatedExamples && navigator.onLine !== false) {
     // Use the bilingual edition on demand without replacing the complete offline pack.
@@ -209,8 +214,8 @@ export async function dictionaryDownloadSize(): Promise<number> {
 
 export async function dictionaryDownloadStatus(): Promise<'empty' | 'partial' | 'ready' | 'update'> {
   const keys = new Set(await files('readonly', store => store.getAllKeys()))
-  if (keys.has(manifestUrl)) {
-    const data = await cached<Manifest>(manifestUrl)
+  const data = await installedManifest()
+  if (data && (keys.has(manifestUrl) || keys.has(legacyManifestUrl))) {
     if (data?.shards.every(hash => keys.has(hash))) {
       return addsTranslations(manifest ?? await loadManifest(), data) ? 'update' : 'ready'
     }
@@ -254,6 +259,7 @@ export async function clearDownloadedDictionary() {
   try {
     await files('readwrite', store => {
       store.delete(manifestUrl)
+      store.delete(legacyManifestUrl)
       return store.delete(IDBKeyRange.bound('0', 'g'))
     })
     generation++
