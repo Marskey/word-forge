@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import type { Session, User } from '@supabase/supabase-js'
-import { authMessage, getCloudClient } from '../adapters/supabase'
+import { authMessage, getCloudClient, persistedSession } from '../adapters/supabase'
 
 export const useAccount = defineStore('account', () => {
   const user = shallowRef<User | null>(null)
@@ -19,6 +19,17 @@ export const useAccount = defineStore('account', () => {
   function initialize(): Promise<void> {
     return initialization ??= (async () => {
       try {
+        // Offline access is limited to the last signed-in profile on this browser.
+        // Defer token refresh until there is a connection.
+        if (!navigator.onLine && persistedSession()) {
+          configured.value = true
+          sessionChanged(persistedSession())
+          window.addEventListener('online', () => {
+            initialization = undefined
+            void initialize()
+          }, { once: true })
+          return
+        }
         const client = getCloudClient()
         configured.value = Boolean(client)
         if (!client) return

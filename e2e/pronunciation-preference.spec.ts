@@ -32,10 +32,7 @@ for (const scenario of ['recording', 'missing', 'unavailable'] as const) test(`p
     const response = await handlePronunciation(new Request(route.request().url()), env, fetcher)
     await route.fulfill({ status: response.status, json: await response.json() })
   })
-  await page.route('**/api/audio-download?**', route => {
-    if (new URL(route.request().url()).searchParams.get('capabilities') !== '1') audioRequests++
-    return route.fulfill({ json: { merriamWebster: false } })
-  })
+  await page.route('https://media.merriam-webster.com/**', route => { audioRequests++; return route.abort() })
   await page.goto('/settings')
   await page.getByLabel('首选音标与录音来源').selectOption('merriam-webster')
   await page.reload()

@@ -4,6 +4,9 @@ import { cardTypes, type ReviewEvent, type ReviewInput, type Snapshot, type Stud
 import type { LibraryRepository, ReviewCard } from '../domain/repository'
 import { isSpellingCorrect, validateWord } from '../domain/learning'
 import { validateSnapshot } from '../domain/import-data'
+import type { PendingChange } from './database'
+import { prepareDictionary } from './dictionary'
+import { compactLegacyWord, displayWord, storedWord } from './word-storage'
 import { createSchedule, schedulerAdapter, schedulerStateVersion, schedulerVersion, validateImportedSchedule } from './scheduler'
 
 type Row = Record<string, unknown>
@@ -20,7 +23,8 @@ export function fromCloudWord(value: unknown): Word {
     enrichment: w.enrichment ? w.enrichment as Word['enrichment'] : undefined, senses: w.senses as Word['senses'],
     createdAt: String(w.created_at), updatedAt: String(w.updated_at), archivedAt: w.archived_at ? String(w.archived_at) : null }
 }
-export function toCloudWord(w: Word): Row {
+export function toCloudWord(word: Word): Row {
+  const w = storedWord(word)
   return { id: w.id, lemma: w.lemma, meaning_zh: w.meaningZh, definition: w.definition, example_text: w.exampleText,
     example_translation: w.exampleTranslation, phonetic: w.phonetic, tags: w.tags, content_source: w.contentSource,
     part_of_speech: w.partOfSpeech ?? '', enrichment: w.enrichment ?? null, senses: w.senses ?? [],
@@ -72,6 +76,17 @@ export function cloudMessage(error: { code?: string; message?: string }): string
   return error.code ? t('云端保存或读取失败，请稍后重试（错误代码：{0}）。', error.code) : '云端保存或读取失败，请稍后重试。'
 }
 
+function sameWord(left: Word, right: Word) {
+  function content(word: Word) {
+    const data = toCloudWord(displayWord(word))
+    delete data.created_at
+    delete data.updated_at
+    return JSON.stringify(data, (_, value) => value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
+  }
+  return content(left) === content(right)
+}
+
 export class CloudRepository implements LibraryRepository {
   constructor(private readonly client: SupabaseClient, private readonly userId: string) {}
   private async assertAccount() {
@@ -88,9 +103,60 @@ export class CloudRepository implements LibraryRepository {
     if (error) throw new Error(cloudMessage(error), { cause: error })
     return data
   }
-  async snapshot(): Promise<Snapshot> { return fromCloudSnapshot(await this.rpc('wordforge_snapshot')) }
+  async snapshot(compactLegacy = false): Promise<Snapshot> {
+    const snapshot = fromCloudSnapshot(await this.rpc('wordforge_snapshot'))
+    await prepareDictionary(snapshot.words)
+    // Bound upgrade work per sync. Each update checks the precise prior
+    // revision, never recreates cards, and can be retried on a later sync.
+    if (compactLegacy) {
+      let remaining = 10
+      for (const [index, word] of snapshot.words.entries()) {
+        const compact = compactLegacyWord(word)
+        if (!compact) continue
+        const saved = await this.rpc('wordforge_save_word', {
+          p_word: toCloudWord(compact), p_cards: [], p_expected_updated_at: word.updatedAt,
+        })
+        snapshot.words[index] = fromCloudWord(saved)
+        if (--remaining === 0) break
+      }
+    }
+    return { ...snapshot, words: snapshot.words.map(displayWord) }
+  }
+
+  async replay(change: PendingChange, remote: Snapshot) {
+    if (change.type === 'review') {
+      const existing = remote.events.find(event => event.id === change.input.id)
+      if (existing) {
+        if (existing.cardId !== change.input.cardId || existing.reviewedAt !== change.input.reviewedAt ||
+          existing.rating !== change.input.rating || existing.responseMs !== change.input.responseMs ||
+          existing.isCorrect !== change.input.isCorrect || existing.answerText !== change.input.answerText) {
+          throw new Error('复习记录 ID 已存在，且内容不同。')
+        }
+        return
+      }
+      const event = await this.review(change.input, { word: change.word, card: change.card })
+      remote.events.push(event)
+      return
+    }
+    const { word, previous, cards } = change
+    await prepareDictionary(previous ? [previous, word] : [word])
+    const index = remote.words.findIndex(w => w.id === word.id)
+    const current = remote.words[index]
+    // PostgreSQL assigns timestamps and reorders JSON object keys. Compare editable fields
+    // before retrying an uncertain commit or applying consecutive offline edits.
+    if (current && sameWord(current, word)) return
+    if (previous ? !current || !sameWord(current, previous) : current || remote.words.some(w => w.lemma === word.lemma)) {
+      throw new Error(t('“{0}”与云端的修改冲突，已保留本机内容。', word.lemma))
+    }
+    const saved = fromCloudWord(await this.rpc('wordforge_save_word', {
+      p_word: toCloudWord(word), p_cards: cards.map(toCloudCard), p_expected_updated_at: current?.updatedAt ?? null,
+    }))
+    if (current) remote.words[index] = saved
+    else remote.words.push(saved)
+  }
   async saveWord(input: WordDraft, id?: string, expectedUpdatedAt?: string): Promise<Word> {
     const draft = validateWord(input)
+    await prepareDictionary([draft])
     const now = new Date().toISOString()
     const credits = [...Object.values(draft.enrichment?.sources ?? {}), ...(draft.senses ?? []).flatMap(s => Object.values(s.sources))].filter(c => c !== undefined)
     const ai = credits.some(c => c.name === 'DeepSeek AI 生成')
@@ -102,7 +168,7 @@ export class CloudRepository implements LibraryRepository {
       const cardId = crypto.randomUUID()
       return { id: cardId, wordId: word.id, cardType, fsrsState: { ...schedule, cardId }, stage: 'new', dueAt: now, lastReviewAt: null, reviewCount: 0, createdAt: now, updatedAt: now, version: 0 }
     })
-    return fromCloudWord(await this.rpc('wordforge_save_word', { p_word: toCloudWord(word), p_cards: cards.map(toCloudCard), p_expected_updated_at: expectedUpdatedAt ?? null }))
+    return displayWord(fromCloudWord(await this.rpc('wordforge_save_word', { p_word: toCloudWord(word), p_cards: cards.map(toCloudCard), p_expected_updated_at: expectedUpdatedAt ?? null })))
   }
   async archiveWord(id: string, archived: boolean): Promise<void> { await this.rpc('wordforge_archive_word', { p_id: id, p_archived: archived }) }
   async deleteWord(id: string): Promise<void> { await this.rpc('wordforge_delete_word', { p_id: id }) }
@@ -132,6 +198,7 @@ export class CloudRepository implements LibraryRepository {
   async importSnapshot(value: Snapshot): Promise<{ added: number; skipped: number; events: number }> {
     const snapshot = validateSnapshot(value)
     snapshot.cards.forEach(validateImportedSchedule)
+    await prepareDictionary(snapshot.words)
     const result = row(await this.rpc('wordforge_import', { p_snapshot: { words: snapshot.words.map(toCloudWord), cards: snapshot.cards.map(toCloudCard), events: snapshot.events.map(toCloudEvent) }, p_scheduler_version: schedulerStateVersion }))
     if (![result.added, result.skipped, result.events].every(n => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)) throw new Error('云端导入结果无效，请刷新词库确认。')
     return result as { added: number; skipped: number; events: number }

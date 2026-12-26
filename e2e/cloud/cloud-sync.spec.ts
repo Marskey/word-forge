@@ -1,35 +1,5 @@
 import { expect, test } from '@playwright/test'
 import { addWord, cloudFixture, login, spellingAnswer } from './fixtures'
-import { audioCredit, mp3 } from '../../tests/fixtures/audio'
-import { lookupFixture } from '../../tests/fixtures/dictionary'
-
-test('AI requires login, sends that account token, and surfaces a denied permission', async ({ page }) => {
-  const cloud = cloudFixture(); await cloud.install(page)
-  await page.route('**/api/learning-content?**', route => route.fulfill({ json: { configured: true, model: 'access-browser', promptVersion: 'v1', requiresAuth: true, accessConfigured: true } }))
-  const lookup = structuredClone(lookupFixture)
-  lookup.entries[0]!.exampleText = ''; lookup.entries[0]!.exampleTranslation = ''
-  await page.route('**/api/dictionary?**', route => route.fulfill({ json: lookup }))
-  let calls = 0
-  await page.route('**/api/learning-content', route => {
-    calls++
-    const token = route.request().headers().authorization?.split(' ')[1]
-    expect(token).toBeTruthy()
-    const payload = JSON.parse(Buffer.from(token!.split('.')[1]!, 'base64url').toString())
-    expect(payload.sub).toBe(cloud.session('one@example.com').user.id)
-    expect(route.request().postData()).not.toContain('access_token')
-    return route.fulfill({ status: 403, json: { code: 'ai-access-denied', error: '当前账号没有 AI 使用权限，请联系管理员。' } })
-  })
-  async function editor() {
-    await page.goto('/words'); await page.getByRole('button', { name: '添加单词', exact: true }).first().click()
-    const dialog = page.getByRole('dialog'); await dialog.getByLabel('英文单词').fill('meditate'); return dialog
-  }
-  await page.goto('/words'); await expect(page.getByRole('heading', { name: '登录', exact: true })).toBeVisible()
-  expect(calls).toBe(0)
-  await login(page); const dialog = await editor()
-  await expect(dialog.getByRole('alert').filter({ hasText: '没有 AI 使用权限' })).toBeVisible()
-  expect(calls).toBe(1)
-  await expect(dialog.getByLabel('中文核心释义')).not.toHaveValue('')
-})
 
 test('a password recovery callback exchanges its PKCE code and opens the password form', async ({ page }) => {
   const cloud = cloudFixture(); await cloud.install(page)
@@ -51,43 +21,24 @@ test('a password recovery callback exchanges its PKCE code and opens the passwor
   expect(cloud.controls.codeExchanges).toBe(1)
 })
 
-test('recording links sync while each device downloads its own account-scoped audio', async ({ page, browser }) => {
+test('recording links sync while devices leave audio downloads to the browser', async ({ page, browser }) => {
   const cloud = cloudFixture(); await cloud.install(page); await login(page)
-  let downloads = 0
-  async function audioRoute(target: typeof page) {
-    await target.route('**/api/audio-download?**', route => {
-      if (new URL(route.request().url()).searchParams.has('capabilities')) return route.fulfill({ json: { merriamWebster: false } })
-      downloads++
-      return route.fulfill({ headers: { 'Content-Type': 'audio/mpeg', 'X-WordForge-Audio-Credit': encodeURIComponent(JSON.stringify(audioCredit)) }, body: Buffer.from(mp3) })
-    })
-  }
-  await audioRoute(page)
   await page.goto('/words'); await page.getByRole('button', { name: '添加单词', exact: true }).first().click()
   const dialog = page.getByRole('dialog'); await dialog.getByLabel('英文单词').fill('meditate')
   await expect(dialog.getByLabel('英文例句')).toHaveValue('I meditate every morning.')
   await dialog.getByRole('button', { name: '添加到词库' }).click(); await expect(dialog).not.toBeVisible()
   await page.getByRole('heading', { name: /^meditate/ }).click()
-  await page.getByRole('button', { name: '下载录音，离线播放' }).click()
-  await expect(page.getByText(/录音已下载/)).toBeVisible()
-  expect(downloads).toBe(1)
+  await expect(page.getByText(/Wiktionary 美式真人录音/).first()).toBeVisible()
   const context = await browser.newContext({ baseURL: 'http://127.0.0.1:4173', viewport: page.viewportSize()! })
   try {
-    const second = await context.newPage(); await cloud.install(second); await audioRoute(second); await login(second)
+    const second = await context.newPage(); await cloud.install(second); await login(second)
     await second.goto('/words'); await second.getByRole('heading', { name: /^meditate/ }).click()
-    await expect(second.getByRole('button', { name: '下载录音，离线播放' })).toBeVisible()
-    await expect(second.getByText(/录音已下载/)).toHaveCount(0)
-    expect(downloads).toBe(1)
-    await second.getByRole('button', { name: '下载录音，离线播放' }).click()
-    await expect(second.getByText(/录音已下载/)).toBeVisible(); expect(downloads).toBe(2)
+    await expect(second.getByText(/Wiktionary 美式真人录音/).first()).toBeVisible()
+    await expect(second.getByRole('button', { name: '下载录音' })).toHaveCount(0)
   } finally { await context.close() }
   await page.goto('/settings'); await page.getByRole('button', { name: '退出登录' }).click()
   await login(page, 'two@example.com')
-  const audio = page.getByRole('region', { name: '离线录音' })
-  await expect(audio.getByText('0', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '退出登录' }).click(); await login(page)
-  await page.goto('/words'); await page.getByRole('heading', { name: /^meditate/ }).click()
-  await expect(page.getByText(/录音已下载/)).toBeVisible()
-  expect(downloads).toBe(2)
+  await expect(page.getByRole('region', { name: '离线录音' })).toHaveCount(0)
 })
 
 test('email login persists after reload and a fresh browser reads the same cloud library', async ({ page, browser }) => {
@@ -183,7 +134,7 @@ test('logging out and changing accounts never shows or uploads the previous acco
   expect(cloud.state('two@example.com').words.map(w => w.lemma)).toEqual(['grow'])
 })
 
-test('offline accounts read a cached copy and reject writes until the connection returns', async ({ page, context }) => {
+test('offline accounts read cached words and defer archive actions until connected', async ({ page, context }) => {
   const cloud = cloudFixture(); await cloud.install(page); await login(page); await addWord(page)
   await page.goto('/settings'); await page.getByRole('button', { name: '立即同步' }).click()
   await expect(page.getByText('同步完成。', { exact: true })).toBeVisible()

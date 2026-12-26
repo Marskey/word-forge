@@ -7,6 +7,8 @@ import { cloudConfig } from '../src/domain/cloud-config'
 import { schedulerVersion } from '../src/adapters/scheduler'
 import type { ReviewInput, Snapshot } from '../src/domain/models'
 import { authMessage } from '../src/adapters/supabase'
+import { localLearningContent } from '../src/adapters/dictionary'
+import { wordFromLookup } from '../src/domain/discovery-sentence'
 
 const userId = '00000000-0000-4000-8000-000000000001'
 function raw(snapshot: Snapshot) { return { words: snapshot.words.map(toCloudWord), cards: snapshot.cards.map(toCloudCard), events: snapshot.events.map(toCloudEvent) } }
@@ -43,6 +45,28 @@ describe('public cloud configuration', () => {
 })
 
 describe('cloud repository', () => {
+  it('upgrades verified legacy local senses on sync using the prior revision and no new cards', async () => {
+    const source = await fixture()
+    const c = client(source)
+    const legacy = raw(source)
+    const lookup = localLearningContent('meditate', [{ id: 1, headword: 'meditate', thesaurus: [],
+      collegiate: [['pos', 'verb'], ['dt', 'think quietly', '静思']] }])!
+    const word = wordFromLookup('meditate', lookup)!
+    const row = legacy.words[0]!
+    Object.assign(row, { meaning_zh: word.meaningZh, definition: word.definition, part_of_speech: word.partOfSpeech,
+      enrichment: word.enrichment, senses: word.senses, content_source: 'dictionary' })
+    c.rpc.mockImplementation(async (name, args) => {
+      if (name === 'wordforge_snapshot') return { data: legacy, error: null }
+      const { p_word } = args as { p_word: Record<string, unknown> }
+      expect(args).toMatchObject({ p_expected_updated_at: row.updated_at, p_cards: [],
+        p_word: { id: row.id, senses: [], definition: '', meaning_zh: '' } })
+      return { data: { ...p_word, updated_at: '2026-12-25T10:00:00.000Z' }, error: null }
+    })
+    const result = await c.repo.snapshot(true)
+    expect(c.rpc.mock.calls.map(call => call[0])).toEqual(['wordforge_snapshot', 'wordforge_save_word'])
+    expect(result.words[0]).toMatchObject({ definition: 'think quietly', meaningZh: '静思', updatedAt: '2026-12-25T10:00:00.000Z' })
+    expect(result.cards).toEqual(source.cards)
+  })
   it('round trips words, schedules, source metadata and history, preserving a precise edit timestamp', async () => {
     const local = new LocalRepository(`cloud-fixture-${crypto.randomUUID()}`)
     try {

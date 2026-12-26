@@ -1,15 +1,15 @@
 import { t } from '../i18n'
 import { cardTypes, type Snapshot, type Word, type WordDraft } from './models'
 import { normalizeLemma } from './learning'
-import { validateSenses } from './senses'
+import { validateSenses, validSenseFields } from './senses'
 import { validateWordForms } from './word-forms'
 import { validateWordFrequency } from './word-frequency'
-import { mwProducts, type DictionaryPronunciation, type SourceCredit } from './content'
-import { maxAudioBytes, maxAudioCacheBytes, recordingUrl, type CachedAudio } from './audio-cache'
+import { mwProducts, type DictionaryPronunciation, type WordSense } from './content'
+import { recordingUrl } from './recording'
 
 export const maxImportWords = 10000
 export const maxBackupBytes = 300 * 1024 * 1024
-export interface ImportData { snapshot: Snapshot; audio: CachedAudio[]; duplicates: number }
+export interface ImportData { snapshot: Snapshot; duplicates: number }
 
 function fail(message: string): never { throw new Error(message) }
 function object(value: unknown): Record<string, unknown> {
@@ -18,7 +18,7 @@ function object(value: unknown): Record<string, unknown> {
 }
 function text(value: unknown, limit = 2000): value is string { return typeof value === 'string' && value.length <= limit }
 function date(value: unknown): boolean { return typeof value === 'string' && Number.isFinite(Date.parse(value)) }
-function integer(value: unknown): boolean { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 }
+function integer(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 }
 function url(value: unknown): boolean {
   if (!text(value, 2000)) return false
   try { return ['https:', 'http:'].includes(new URL(value).protocol) } catch { return false }
@@ -46,6 +46,26 @@ function pronunciation(value: unknown): void {
   if (item.recordingUrl && !recordingUrl(item as unknown as DictionaryPronunciation)) fail('录音地址不受支持。')
 }
 
+function validateReferences(value: unknown, senses: WordSense[]) {
+  if (!Array.isArray(value) || !value.length) fail('词典引用无效。')
+  const ids = new Set<string>(), positions = new Set<number>()
+  const personal = new Map(senses.map(s => [s.id, s]))
+  const primary = new Set(senses.filter(s => s.isPrimary).map(s => s.id))
+  for (const item of value) {
+    const ref = object(item)
+    if (!text(ref.id, 300) || !/^(mw-local|wiktionary|mw-content):.+/.test(ref.id) || ids.has(ref.id) ||
+      !integer(ref.index) || positions.has(ref.index) || !text(ref.partOfSpeech, 80) || !validSenseFields(ref.fields) ||
+      (ref.isPrimary !== undefined && typeof ref.isPrimary !== 'boolean')) fail('词典引用无效。')
+    ids.add(ref.id)
+    positions.add(ref.index)
+    if (ref.isPrimary) primary.add(ref.id)
+    const override = personal.get(ref.id)
+    if (override && ref.fields.some(field => override[field] || override.sources[field])) fail('词典引用与个人内容冲突。')
+    personal.delete(ref.id)
+  }
+  if (primary.size > 1 || [...positions].some(index => index >= ids.size + personal.size)) fail('词典引用无效。')
+}
+
 export function validateImportedWord(raw: unknown): Word {
   const word = object(raw)
   if (!text(word.id, 300) || !word.id || !text(word.lemma, 100) || word.lemma !== normalizeLemma(word.lemma) || !/^[a-z][a-z '\-’.]*$/.test(word.lemma)) fail('单词拼写或 ID 无效。')
@@ -56,18 +76,18 @@ export function validateImportedWord(raw: unknown): Word {
   if (!['user', 'dictionary', 'ai', 'mixed'].includes(String(word.contentSource)) || !date(word.createdAt) || !date(word.updatedAt) ||
     (word.archivedAt !== null && !date(word.archivedAt))) fail('单词来源或时间无效。')
   if (word.partOfSpeech !== undefined && !text(word.partOfSpeech, 80)) fail('词性无效。')
+  const senses = word.senses === undefined ? undefined : validateSenses(word.senses)
   if (word.enrichment !== undefined) {
     const enrichment = object(word.enrichment)
     if (enrichment.lemma !== word.lemma || !text(enrichment.entryId, 300)) fail('词典数据与单词不匹配。')
     sources(enrichment.sources)
+    if (enrichment.dictionarySenses !== undefined) validateReferences(enrichment.dictionarySenses, senses ?? [])
     pronunciation(enrichment.pronunciation)
     if (enrichment.wordForms !== undefined) for (const form of validateWordForms(enrichment.wordForms)) credit(form.source)
     if (enrichment.frequency !== undefined) validateWordFrequency(enrichment.frequency)
   }
-  const senses = word.senses === undefined ? undefined : validateSenses(word.senses)
   for (const sense of senses ?? []) {
     sources(sense.sources); pronunciation(sense.pronunciation)
-    if (sense.learningPriority) credit(sense.learningPriority.source)
   }
   return JSON.parse(JSON.stringify({ ...word, senses })) as Word
 }
@@ -106,45 +126,6 @@ export function validateSnapshot(value: unknown): Snapshot {
   }
   if (cards.some(card => (counts.get(card.id) ?? 0) !== card.reviewCount)) fail('复习记录数量与卡片进度不一致。')
   return JSON.parse(JSON.stringify({ words, cards, events })) as Snapshot
-}
-
-export function isPortableAudio(value: { source: string; credit: SourceCredit }): boolean {
-  if (!value.credit.author?.trim() || !value.credit.licenseName?.trim()) return false
-  try {
-    const source = new URL(value.credit.url)
-    const license = new URL(value.credit.licenseUrl ?? '')
-    if (value.source === 'merriam-webster') return source.protocol === 'https:' && source.hostname === 'dictionaryapi.com' &&
-      license.protocol === 'https:' && license.hostname === 'dictionaryapi.com' && license.pathname === '/info/terms-of-service'
-    return value.source === 'wiktionary' && source.hostname === 'commons.wikimedia.org' && source.pathname.startsWith('/wiki/File:') &&
-      license.hostname === 'creativecommons.org' && /^\/(?:licenses\/(?:by|by-sa)\/(?:1\.0|2\.0|2\.5|3\.0|4\.0)|publicdomain\/(?:zero\/1\.0|mark\/1\.0))\/?$/.test(license.pathname)
-  } catch { return false }
-}
-
-export function validateAudio(value: CachedAudio): void {
-  credit(value.credit)
-  const bytes = new Uint8Array(value.data)
-  if (!isPortableAudio(value) || !date(value.savedAt) || !recordingUrl({ source: value.source, dialect: 'en-US', recordingUrl: value.url } as DictionaryPronunciation) ||
-    value.bytes !== bytes.length || !bytes.length || bytes.length > maxAudioBytes ||
-    !((bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) || (bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xe0) === 0xe0))) fail('备份录音格式、来源或许可信息无效。')
-}
-
-export function decodeAudio(value: unknown): CachedAudio[] {
-  if (!Array.isArray(value) || value.length > maxImportWords * 12) fail('备份录音列表无效。')
-  let total = 0
-  const urls = new Set<string>()
-  return value.map(raw => {
-    const item = object(raw)
-    if (!text(item.dataBase64, Math.ceil(maxAudioBytes / 3) * 4) || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(item.dataBase64)) fail('录音编码无效。')
-    const binary = atob(item.dataBase64)
-    const data = Uint8Array.from(binary, character => character.charCodeAt(0)).buffer
-    const recording = { url: item.url, source: item.source, credit: item.credit, bytes: item.bytes, savedAt: item.savedAt, data } as CachedAudio
-    validateAudio(recording)
-    if (urls.has(recording.url)) fail('备份中有重复录音。')
-    urls.add(recording.url)
-    total += recording.bytes
-    if (total > maxAudioCacheBytes) fail('备份录音超过 200 MB。')
-    return recording
-  })
 }
 
 const headers: Record<string, keyof WordDraft> = {

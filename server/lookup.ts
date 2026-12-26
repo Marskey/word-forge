@@ -87,9 +87,9 @@ export async function handleLookup(request: Request, fetcher: Fetcher = fetch, e
     if (mwEntries.length && !learnerConfigured) warnings.push('尚未配置 Learners Key，暂用当前 MW 产品的释义；配置 MERRIAM_WEBSTER_LEARNERS_API_KEY 后重新查词可获取学习者释义。')
     if (mw.status === 'rejected') {
       // Never return upstream exception messages/URLs: the credential is in the URL.
-      warnings.push(`${learnerConfigured ? 'Merriam-Webster Learners' : 'Merriam-Webster'} 释义查询失败（请检查 Key 对应产品、额度或网络），已尝试免费词典；缺少内容可用 DeepSeek 补全。`)
+      warnings.push(`${learnerConfigured ? 'Merriam-Webster Learners' : 'Merriam-Webster'} 释义查询失败（请检查 Key 对应产品、额度或网络），已尝试免费词典；缺少内容可手动填写。`)
     }
-    if (learnerConfigured && mw.status === 'fulfilled' && !mwEntries.length) warnings.push('Learners 未找到此拼写的独立释义，已尝试免费词典；词形关系会保留，缺少内容可用 DeepSeek 补全。')
+    if (learnerConfigured && mw.status === 'fulfilled' && !mwEntries.length) warnings.push('Learners 未找到此拼写的独立释义，已尝试免费词典；词形关系会保留，缺少内容可手动填写。')
     if (!entries.length && !wordForms.length && !headwords.length && (dictionary.status === 'rejected' || mw.status === 'rejected')) return json({ error: '词典暂时无法连接或查询超时，请重试；也可以手动填写。音标与发音可单独切换来源。' }, 502)
     if (!entries.length) return json({ entries, frequency, wordForms, headwords, pronunciation, warnings: [...warnings, headwords.length ? 'MW 返回了其他词头，可选择下方候选词重新查询释义及配套读音。' : '没有找到可用的英语释义，请检查拼写，或手动添加。'] } satisfies LookupResult)
     for (const entry of entries) {
@@ -129,8 +129,6 @@ export async function handleLookup(request: Request, fetcher: Fetcher = fetch, e
       }
     }
     if (entries.some(entry => !entry.exampleText)) warnings.push('部分词义暂未找到例句，请重试或补充；也可先收藏为待补全单词。')
-    // Keep dictionary/corpus translations only. The editor sends missing
-    // Chinese fields to DeepSeek together with the word and each sense.
     if (!entries[0]?.phonetic) warnings.push('此词条暂无可确认的音标，保存时可以留空。')
     return json({ entries, frequency, warnings, wordForms, headwords, pronunciation } satisfies LookupResult)
   } catch {

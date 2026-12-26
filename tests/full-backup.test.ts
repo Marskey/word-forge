@@ -1,19 +1,17 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { LocalRepository } from '../src/adapters/database'
-import { AudioCacheRepository } from '../src/adapters/audio-cache'
 import { createBackup } from '../src/adapters/backup'
-import { createPortableBackup, importData, prepareImport } from '../src/adapters/data-transfer'
+import { importData, prepareImport } from '../src/adapters/data-transfer'
 import { fullBackupDraft, mwAudioCredit, mwPronunciation } from './fixtures/backup'
 import { mp3 } from './fixtures/audio'
 
-const connections: (LocalRepository | AudioCacheRepository)[] = []
+const connections: (LocalRepository)[] = []
 function library() { const repo = new LocalRepository(`full-backup-${crypto.randomUUID()}`); connections.push(repo); return repo }
-function cache() { const repo = new AudioCacheRepository(`full-backup-audio-${crypto.randomUUID()}`); connections.push(repo); return repo }
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(connections.splice(0).map(repo => repo.close())) })
 
 it.each([false, true])('round trips all saved MW/AI content and review state without network calls (include audio: %s)', async includeAudio => {
-  const source = library(), target = library(), sourceCache = cache(), targetCache = cache()
+  const source = library(), target = library()
   const word = await source.saveWord(fullBackupDraft)
   const card = (await source.snapshot()).cards.find(card => card.cardType === 'spelling')!
   await source.review({ id: crypto.randomUUID(), cardId: card.id, expectedVersion: card.version, reviewedAt: new Date().toISOString(),
@@ -21,15 +19,14 @@ it.each([false, true])('round trips all saved MW/AI content and review state wit
   await source.archiveWord(word.id, true)
   const snapshot = await source.snapshot(), before = JSON.stringify(snapshot)
   const audio = { url: mwPronunciation.recordingUrl!, source: mwPronunciation.source, credit: mwAudioCredit, bytes: mp3.byteLength, savedAt: new Date().toISOString(), data: mp3.slice().buffer }
-  await sourceCache.put(audio)
   const fetcher = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Backup and restore must stay offline'))
-  const backup = includeAudio ? await createPortableBackup(snapshot, sourceCache) : createBackup(snapshot)
+  const backup = includeAudio ? { ...createBackup(snapshot), schemaVersion: 3, audio: [{ ...audio, dataBase64: btoa(String.fromCharCode(...mp3)) }] } : createBackup(snapshot)
   expect(backup.words).toEqual(snapshot.words)
   expect(backup.cards).toEqual(snapshot.cards)
   expect(backup.events).toEqual(snapshot.events)
   expect(JSON.stringify(snapshot)).toBe(before)
   const data = await prepareImport(JSON.stringify(backup), 'backup.json')
-  expect(await importData(data, target, targetCache)).toMatchObject({ added: 1, events: 1, recordings: includeAudio ? 1 : 0, audioError: '' })
+  expect(await importData(data, target)).toMatchObject({ added: 1, events: 1 })
   const restored = await target.snapshot()
   expect(restored.words[0]).toEqual({ ...snapshot.words[0], id: restored.words[0]!.id })
   for (const original of snapshot.cards) {
@@ -38,7 +35,8 @@ it.each([false, true])('round trips all saved MW/AI content and review state wit
     const event = snapshot.events.find(value => value.cardId === original.id)
     if (event) expect(restored.events[0]).toEqual({ ...event, id: restored.events[0]!.id, cardId: restoredCard.id, schedulerLog: { ...event.schedulerLog, cardId: restoredCard.id } })
   }
-  expect((await targetCache.get(audio.url))?.data).toEqual(includeAudio ? audio.data : undefined)
+  expect(data).not.toHaveProperty('audio')
+  expect(createBackup(await target.snapshot())).not.toHaveProperty('audio')
   expect(fetcher).not.toHaveBeenCalled()
 })
 

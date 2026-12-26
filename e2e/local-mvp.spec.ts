@@ -211,7 +211,7 @@ test('Again is due after a date change and is not lost after reload', async ({ p
   await expect(page.getByRole('button', { name: '开始练习 · 1 张卡片' })).toBeVisible()
 })
 
-test('requires connectivity to save an authenticated review and has no horizontal overflow', async ({ page, context }) => {
+test('saves an authenticated review offline and has no horizontal overflow', async ({ page, context }) => {
   await addMeditate(page)
   await startSpelling(page)
   await context.setOffline(true)
@@ -219,11 +219,10 @@ test('requires connectivity to save an authenticated review and has no horizonta
   await page.getByLabel('英文拼写', { exact: true }).fill('meditate')
   await page.getByRole('button', { name: '检查拼写' }).click()
   await page.getByRole('button', { name: /Good/ }).click()
-  await expect(page.getByRole('alert').filter({ hasText: '需要联网保存' })).toBeVisible()
+  await expect(page.locator('.save-status')).toContainText('待同步 1 条')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-  await context.setOffline(false)
-  await page.getByRole('button', { name: /Good/ }).click()
   await expect(page.getByText('已保存 1 次复习')).toBeVisible()
+  await context.setOffline(false)
 })
 
 test('stale reviews in another tab are rejected without duplicating history', async ({ page, context }) => {

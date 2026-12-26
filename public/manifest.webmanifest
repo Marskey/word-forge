@@ -1,0 +1,9 @@
+{
+  "name": "WordForge",
+  "short_name": "WordForge",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#263e35",
+  "icons": [{ "src": "/favicon.svg", "type": "image/svg+xml", "sizes": "any" }]
+}

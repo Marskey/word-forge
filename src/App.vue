@@ -74,10 +74,11 @@ onBeforeUnmount(() => {
       <RouterLink to="/settings#cloud-sync" class="local-profile"><AppIcon name="book" :size="18" /><span>{{ account.user?.email || t('本机词库') }}</span></RouterLink>
     </aside>
     <div class="main-shell">
-      <header class="topbar"><div class="mobile-brand"><span class="brand-mark">wf</span><b>WordForge</b><PronunciationHelp /></div><RouterLink to="/settings#cloud-sync" class="save-status"><i :class="{ saving: store.saving || store.syncing }" />{{ store.saving ? t('正在保存…') : store.cloud ? store.syncing ? t('正在同步…') : store.syncError ? t('同步未完成') : store.lastSyncedAt ? t('云端已同步') : t('等待同步') : t('数据保存在此设备') }}</RouterLink></header>
+      <header class="topbar"><div class="mobile-brand"><span class="brand-mark">wf</span><b>WordForge</b><PronunciationHelp /></div><RouterLink to="/settings#cloud-sync" class="save-status"><i :class="{ saving: store.saving || store.syncing }" />{{ store.saving ? t('正在保存…') : store.pending ? t('待同步 {0} 条', store.pending) : !online ? t('已离线保存') : store.cloud ? store.syncing ? t('正在同步…') : store.syncError ? t('同步未完成') : store.lastSyncedAt ? t('云端已同步') : t('等待同步') : t('数据保存在此设备') }}</RouterLink></header>
       <main id="main" class="main-content" :aria-busy="Boolean(pendingRoute)">
         <div v-if="navigationError" class="alert alert-error" role="alert"><span>{{ t(navigationError) }}</span><a :href="failedPath" class="btn btn-soft">{{ t('重新打开') }}</a></div>
-        <div v-if="!online" class="alert alert-info" role="status">{{ store.cloud ? t('当前离线，可查看已同步的本机副本；保存修改和复习需要联网。') : t('当前没有网络。已打开的本地学习功能可继续使用；系统发音可能需要网络。') }}</div>
+        <div v-if="!online" class="alert alert-info" role="status">{{ t('当前离线，联网后自动同步。') }}</div>
+        <div v-if="online && store.pending && store.syncError" class="alert alert-error" role="alert">{{ t(store.syncError) }}<button class="btn btn-soft" @click="refresh">{{ t('重试') }}</button></div>
         <div v-if="store.error" class="alert alert-error" role="alert"><span>{{ t(store.error) }}</span><button class="btn btn-soft" @click="refresh">{{ t('重新读取') }}</button></div>
         <div v-if="!store.ready && !store.error" class="loading-state" role="status">{{ t('正在打开你的学习空间…') }}</div>
         <template v-if="store.ready">

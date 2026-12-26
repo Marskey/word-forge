@@ -24,9 +24,7 @@ export function cloudFixture() {
   const reply = (route: Route, json: unknown, status = 200) => route.fulfill({ status, headers, json })
   const failure = (route: Route, code: string, message: string) => reply(route, { code, message, details: null, hint: null }, code === '42501' ? 403 : 409)
   async function install(page: Page) {
-    await page.route('**/api/learning-content?**', route => route.fulfill({ json: { configured: false, model: 'test', promptVersion: 'test' } }))
     await page.route('**/api/dictionary?**', route => route.fulfill({ json: lookupFixture }))
-    await page.route('**/api/audio-download?**', route => route.fulfill({ json: { merriamWebster: false } }))
     await page.route('http://127.0.0.1:54321/**', async route => {
       const request = route.request(), url = new URL(request.url())
       if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })

@@ -9,7 +9,7 @@ async function setStreak(page: Page, days: number) {
     if (!snapshot.words.length) await repository.saveWord({ lemma: 'flame', meaningZh: '火焰', definition: '', exampleText: '', exampleTranslation: '', phonetic: '', tags: [] })
     const card = (await repository.snapshot()).cards.find((card: { cardType: string }) => card.cardType === 'spelling')
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('wordforge-v1', 1)
+      const request = indexedDB.open('wordforge-v1')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })

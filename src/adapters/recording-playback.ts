@@ -7,7 +7,6 @@ export async function prepareRecordingPlayback(data: ArrayBuffer, leadInMs = def
   if (typeof OfflineAudioContext !== 'undefined') {
     try {
       // Decode only: native Audio still handles output and Safari permissions.
-      // Copy because decodeAudioData may detach its input; storage keeps the MP3.
       const decoder = new OfflineAudioContext(1, 1, 44100)
       const audio = await decoder.decodeAudioData(data.slice(0))
       const leadingFrames = Math.round(audio.sampleRate * normalizeAudioLeadInMs(leadInMs) / 1000)

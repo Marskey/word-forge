@@ -1,11 +1,9 @@
 import type { Snapshot } from '../domain/models'
 import { schedulerVersion } from './scheduler'
+import { storedWord } from './word-storage'
 
 export function createBackup(snapshot: Snapshot, now = new Date()) {
-  // A personal backup preserves every saved field and its source metadata.
-  // JSON cloning also accepts Vue proxies and freezes the export's data in
-  // time while optional audio is read asynchronously from its own database.
-  const data = JSON.parse(JSON.stringify(snapshot)) as Snapshot
+  const data = JSON.parse(JSON.stringify({ ...snapshot, words: snapshot.words.map(storedWord) })) as Snapshot
   return {
     format: 'wordforge-backup',
     schemaVersion: 2,

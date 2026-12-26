@@ -12,7 +12,7 @@ export class BufferedAudioPlayer {
     return typeof globalThis.Audio !== 'undefined'
   }
 
-  play(load: () => Promise<ArrayBuffer>, rate: number, signal: AbortSignal, onStarted: (playback: Blob) => void, leadInMs = defaultAudioLeadInMs): Promise<void> {
+  play(load: () => Promise<ArrayBuffer>, rate: number, signal: AbortSignal, leadInMs = defaultAudioLeadInMs): Promise<void> {
     return new Promise((resolve, reject) => {
       let element: HTMLAudioElement | undefined
       let objectUrl: string | undefined
@@ -63,7 +63,6 @@ export class BufferedAudioPlayer {
           player.playbackRate = Math.min(1.5, Math.max(0.5, rate))
           timer = setTimeout(() => finish(new Error('真人录音播放超时。')), 20000)
           await player.play()
-          if (!finished) onStarted(playback)
         })().catch(finish)
       } catch (error) { finish(error) }
     })

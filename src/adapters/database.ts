@@ -3,6 +3,13 @@ import { cardTypes, type Snapshot, type Word, type WordDraft, type StudyCard, ty
 import { isSpellingCorrect, validateWord } from '../domain/learning'
 import { createSchedule, schedulerAdapter, schedulerVersion, validateImportedSchedule } from './scheduler'
 import { validateSnapshot } from '../domain/import-data'
+import { prepareDictionary } from './dictionary'
+import { compactLegacyWord, displaySnapshot, storedWord } from './word-storage'
+
+export type PendingChange = { key: number } & (
+  | { type: 'word'; word: Word; previous?: Word; cards: StudyCard[] }
+  | { type: 'review'; input: ReviewInput; card: StudyCard; word: Word }
+)
 
 function request<T>(value: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -13,15 +20,17 @@ function request<T>(value: IDBRequest<T>): Promise<T> {
 
 export class LocalRepository {
   private connection: Promise<IDBDatabase> | undefined
-  constructor(private readonly name = 'wordforge-v1') {}
+  constructor(private readonly name = 'wordforge-v1', private readonly queueChanges = false) {}
 
   private open(): Promise<IDBDatabase> {
     if (this.connection) return this.connection
     this.connection = new Promise((resolve, reject) => {
       if (typeof indexedDB === 'undefined') { reject(new Error('此浏览器无法使用 IndexedDB，请关闭隐私限制或更换浏览器。')); return }
-      const opening = indexedDB.open(this.name, 1)
-      opening.onupgradeneeded = () => {
+      const opening = indexedDB.open(this.name, 2)
+      opening.onupgradeneeded = event => {
         const db = opening.result
+        db.createObjectStore('pending', { keyPath: 'key', autoIncrement: true })
+        if (event.oldVersion > 0) return
         const words = db.createObjectStore('words', { keyPath: 'id' })
         words.createIndex('lemma', 'lemma', { unique: true })
         const cards = db.createObjectStore('cards', { keyPath: 'id' })
@@ -43,7 +52,7 @@ export class LocalRepository {
 
   private async transaction<T>(mode: IDBTransactionMode, work: (tx: IDBTransaction) => Promise<T>): Promise<T> {
     const db = await this.open()
-    const tx = db.transaction(['words', 'cards', 'events'], mode)
+    const tx = db.transaction(['words', 'cards', 'events', 'pending'], mode)
     const done = new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve()
       tx.onabort = () => reject(tx.error ?? new Error('保存失败，本次操作未写入。'))
@@ -63,8 +72,8 @@ export class LocalRepository {
     }
   }
 
-  snapshot(): Promise<Snapshot> {
-    return this.transaction('readonly', async tx => {
+  async snapshot(): Promise<Snapshot> {
+    const snapshot = await this.transaction('readonly', async tx => {
       const [words, cards, events] = await Promise.all([
         request(tx.objectStore('words').getAll()) as Promise<Word[]>,
         request(tx.objectStore('cards').getAll()) as Promise<StudyCard[]>,
@@ -72,6 +81,26 @@ export class LocalRepository {
       ])
       return { words, cards, events }
     })
+    const displayed = await displaySnapshot(snapshot)
+    const upgrades = snapshot.words.map(compactLegacyWord).filter((word): word is Word => !!word)
+    if (upgrades.length) {
+      await this.transaction('readwrite', async tx => {
+        const store = tx.objectStore('words')
+        for (const word of upgrades) {
+          const current = await request(store.get(word.id)) as Word | undefined
+          if (current?.updatedAt === word.updatedAt) await request(store.put(word))
+        }
+      })
+    }
+    return displayed
+  }
+
+  pendingChanges(): Promise<PendingChange[]> {
+    return this.transaction('readonly', tx => request(tx.objectStore('pending').getAll()))
+  }
+
+  acknowledge(key: number): Promise<void> {
+    return this.transaction('readwrite', tx => request(tx.objectStore('pending').delete(key)))
   }
 
   async importSnapshot(value: Snapshot): Promise<{ added: number; skipped: number; events: number }> {
@@ -79,6 +108,7 @@ export class LocalRepository {
     // history remain authoritative, including concurrent edits in other tabs.
     const incoming = validateSnapshot(value)
     incoming.cards.forEach(validateImportedSchedule)
+    await prepareDictionary(incoming.words)
     return this.transaction('readwrite', async tx => {
       const words = tx.objectStore('words')
       const existing = await request(words.getAll()) as Word[]
@@ -91,7 +121,7 @@ export class LocalRepository {
         const id = crypto.randomUUID()
         wordIds.set(word.id, id)
         lemmas.add(word.lemma)
-        await request(words.add({ ...word, id }))
+        await request(words.add({ ...storedWord(word), id }))
       }
       for (const card of incoming.cards) {
         const wordId = wordIds.get(card.wordId)
@@ -113,7 +143,11 @@ export class LocalRepository {
   async replaceSnapshot(value: Snapshot): Promise<void> {
     const incoming = validateSnapshot(value)
     incoming.cards.forEach(validateImportedSchedule)
+    await prepareDictionary(incoming.words)
+    incoming.words = incoming.words.map(storedWord)
     await this.transaction('readwrite', async tx => {
+      // A refresh started before an offline edit must never replace that edit.
+      if (await request(tx.objectStore('pending').count())) throw new Error('本机还有待同步的记录。')
       for (const name of ['events', 'cards', 'words']) await request(tx.objectStore(name).clear())
       for (const [name, rows] of [['words', incoming.words], ['cards', incoming.cards], ['events', incoming.events]] as const) {
         for (const row of rows) await request(tx.objectStore(name).add(row))
@@ -123,6 +157,7 @@ export class LocalRepository {
 
   async saveWord(input: WordDraft, id?: string, expectedUpdatedAt?: string): Promise<Word> {
     const draft = validateWord(input)
+    await prepareDictionary([draft])
     const now = new Date().toISOString()
     const initial = await createSchedule(new Date(now))
     return this.transaction('readwrite', async tx => {
@@ -137,14 +172,18 @@ export class LocalRepository {
       const hasDictionary = credits.some(credit => /Merriam-Webster|Wiktionary|Tatoeba/.test(credit.name))
       const contentSource = hasAi ? hasDictionary ? 'mixed' : 'ai' : draft.enrichment ? 'dictionary' : 'user'
       const word: Word = { ...existing, ...draft, id: existing?.id ?? crypto.randomUUID(), contentSource, createdAt: existing?.createdAt ?? now, updatedAt: now, archivedAt: existing?.archivedAt ?? null }
-      await request(words.put(word))
+      const stored = storedWord(word)
+      await request(words.put(stored))
+      const cards: StudyCard[] = []
       if (!existing) {
         for (const cardType of cardTypes) {
           const id = crypto.randomUUID()
           const card: StudyCard = { id, wordId: word.id, cardType, fsrsState: { ...initial, cardId: id }, stage: 'new', dueAt: now, lastReviewAt: null, reviewCount: 0, createdAt: now, updatedAt: now, version: 0 }
           await request(tx.objectStore('cards').add(card))
+          cards.push(card)
         }
       }
+      if (this.queueChanges) await request(tx.objectStore('pending').add({ type: 'word', word: stored, previous: existing && storedWord(existing), cards }))
       return word
     })
   }
@@ -155,7 +194,7 @@ export class LocalRepository {
       const word = await request(store.get(id)) as Word | undefined
       if (!word) throw new Error('此单词已被删除。')
       const now = new Date().toISOString()
-      await request(store.put({ ...word, archivedAt: archived ? now : null, updatedAt: now }))
+      await request(store.put({ ...storedWord(word), archivedAt: archived ? now : null, updatedAt: now }))
     })
   }
 
@@ -201,6 +240,7 @@ export class LocalRepository {
       const { log, ...schedule } = result
       const event: ReviewEvent = { id: input.id, cardId: card.id, reviewedAt: now.toISOString(), mode: card.cardType, isCorrect: input.isCorrect, rating: input.rating, responseMs: input.responseMs, answerText: input.answerText, schedulerVersion, schedulerLog: log, createdAt: new Date().toISOString() }
       await request(events.add(event))
+      if (this.queueChanges) await request(tx.objectStore('pending').add({ type: 'review', input, word: storedWord(word), card }))
       await request(cards.put({ ...card, ...schedule, lastReviewAt: event.reviewedAt, reviewCount: card.reviewCount + 1, updatedAt: event.createdAt, version: card.version + 1 } satisfies StudyCard))
       return event
     })

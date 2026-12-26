@@ -28,7 +28,7 @@ async function setup(page: Page) {
 async function snapshot(page: Page): Promise<Snapshot> {
   return page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const opening = indexedDB.open('wordforge-v1', 1)
+      const opening = indexedDB.open('wordforge-v1')
       opening.onsuccess = () => resolve(opening.result)
       opening.onerror = () => reject(opening.error)
     })

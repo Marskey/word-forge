@@ -1,3 +1,4 @@
+import { serveDictionary } from './local-dictionary'
 import { expect, test } from './fixtures'
 import type { Page } from '@playwright/test'
 import { lookupFixture } from '../tests/fixtures/dictionary'
@@ -6,14 +7,8 @@ const sentence = 'I meditate every morning. Don’t rush—take your time!'
 const definition = 'To think quietly; to MEDITATE, calmly.'
 async function setup(page: Page) {
   await page.route('**/api/learning-content?capabilities=1', route => route.fulfill({ json: { configured: false } }))
-  await page.route('**/data/oxford-chinese/**', route => {
-    const path = new URL(route.request().url()).pathname
-    if (path.endsWith('/manifest.json')) return route.fulfill({ json: { format: 1, version: 'a'.repeat(20) } })
-    if (path.includes('/aliases/')) return route.fulfill({ json: { morning: ['1'], every: ['2'], quietly: ['3'], think: ['4'] } })
-    return route.fulfill({ json: {
-      '1': { headword: 'morning', blocks: ['早晨'] }, '2': { headword: 'every', blocks: ['每个'] },
-      '3': { headword: 'quietly', blocks: ['①', '安静地；例如 think quietly。'] }, '4': { headword: 'think', blocks: ['思考'] },
-    } })
+  await serveDictionary(page, {
+    morning: [['dt', 'the early part of the day', '早晨']], every: [['dt', '每个']], quietly: [['dt', '安静地；例如 think quietly。']], think: [['dt', '思考']],
   })
   await page.goto('/words')
   const id = await page.evaluate(async ({ sentence, definition }) => {
@@ -38,24 +33,63 @@ async function counts(page: Page) {
 
 test('downloads the dictionary from settings, reads it offline, and clears it', async ({ page }) => {
   const id = await setup(page)
+  await serveDictionary(page, { morning: [['dt', 'the early part of the day']] })
   await page.goto('/settings')
-  const settings = page.getByRole('region', { name: '牛津英汉汉英词典' })
+  const settings = page.getByRole('region', { name: 'Merriam-Webster' })
   await settings.getByRole('button', { name: '下载词典' }).click()
   await expect(settings.getByText('已下载，可离线查词')).toBeVisible({ timeout: 20_000 })
 
-  await page.route('**/data/oxford-chinese/**', route => route.abort())
+  await page.route('**/api/local-dictionary?**', route => route.abort())
   await page.goto(`/words/${id}`)
   await page.getByRole('button', { name: '查询单词 morning', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: '查词', exact: true }).locator('.local-entry')).toContainText('早晨')
+  const sense = page.getByRole('dialog', { name: '查词', exact: true }).locator('.local-sense')
+  await expect(sense).toContainText('the early part of the day')
+  await expect(sense.locator('[lang="zh-Hans"]')).toHaveCount(0)
 
   await page.goto('/settings')
   await settings.getByRole('button', { name: '清除下载' }).click()
   await expect(settings.getByText('未下载', { exact: true })).toBeVisible()
   expect(await page.evaluate(async () => {
-    const path = '/src/adapters/oxford-chinese.ts'
+    const path = '/src/adapters/local-dictionary.ts'
     const { lookupLocalDictionary } = await import(/* @vite-ignore */ path)
     return lookupLocalDictionary('morning').then(() => true, () => false)
   })).toBe(false)
+  await serveDictionary(page, { morning: [['dt', 'the early part of the day', '早晨']] })
+  await settings.getByRole('button', { name: '下载词典' }).click()
+  await expect(settings.getByText('已下载，可离线查词')).toBeVisible()
+  await page.goto(`/words/${id}`)
+  await page.route('**/api/local-dictionary?**', route => route.abort())
+  await page.getByRole('button', { name: '查询单词 morning', exact: true }).click()
+  await expect(sense).toContainText('the early part of the day')
+  await expect(sense.locator('[lang="zh-Hans"]')).toHaveText('早晨')
+})
+
+test('an incomplete bilingual update keeps the English pack available until the update succeeds', async ({ page }) => {
+  const id = await setup(page)
+  await serveDictionary(page, { morning: [['dt', 'the early part of the day']] })
+  await page.goto('/settings')
+  const settings = page.getByRole('region', { name: 'Merriam-Webster' })
+  await settings.getByRole('button', { name: '下载词典' }).click()
+  await expect(settings.getByText('已下载，可离线查词')).toBeVisible()
+  await serveDictionary(page, { morning: [['dt', 'the early part of the day', '早晨']] })
+  let unavailable = true
+  await page.route('**/api/local-dictionary?**', route => unavailable && route.request().url().endsWith('.gz') ? route.abort() : route.fallback())
+  await page.reload()
+  await settings.getByRole('button', { name: '更新词典' }).click()
+  await expect(settings.getByRole('alert')).toBeVisible()
+  await page.goto(`/words/${id}`)
+  const target = page.getByRole('button', { name: '查询单词 morning', exact: true })
+  await target.click()
+  await expect(page.locator('.local-sense')).toHaveText(/the early part of the day/)
+  await expect(page.locator('.local-meaning')).toHaveCount(0)
+  unavailable = false
+  await page.goto('/settings')
+  await settings.getByRole('button', { name: '更新词典' }).click()
+  await expect(settings.getByText('已下载，可离线查词')).toBeVisible()
+  await page.goto(`/words/${id}`)
+  await page.route('**/api/local-dictionary?**', route => route.abort())
+  await target.click()
+  await expect(page.locator('.local-meaning')).toHaveText('早晨')
 })
 
 test('detail definitions and examples preserve text, support keyboard lookup, and restore focus without online requests', async ({ page }) => {
@@ -79,7 +113,7 @@ test('detail definitions and examples preserve text, support keyboard lookup, an
   await expect(page.locator('body')).not.toHaveCSS('position', 'fixed')
 })
 
-test('collecting an example word calls the online dictionary only after confirmation', async ({ page }) => {
+test('collecting a local word reuses the preview and avoids the online dictionary', async ({ page }) => {
   await setup(page)
   let calls = 0
   await page.route('**/api/dictionary?**', route => {
@@ -97,7 +131,8 @@ test('collecting an example word calls the online dictionary only after confirma
   await lookup.getByRole('button', { name: '收藏', exact: true }).click()
   const editor = page.getByRole('dialog', { name: '添加单词', exact: true })
   await expect(editor.getByLabel('中文核心释义')).toHaveValue('早晨')
-  expect(calls).toBe(1)
+  await expect(editor.getByLabel('简单英文解释')).toHaveValue('the early part of the day')
+  expect(calls).toBe(0)
   expect(await counts(page)).toEqual({ words: 1, events: 0 })
   await editor.getByRole('button', { name: '关闭', exact: true }).click()
   await expect(page.locator('.example-box p[lang="en"]')).toHaveText(sentence)

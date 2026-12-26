@@ -23,9 +23,8 @@ it('unlocks native audio in the click, switches the same element to the fetched 
   let release = () => {}
   const gate = new Promise<void>(resolve => { release = resolve })
   const load = vi.fn(async () => { await gate; return mp3.slice().buffer })
-  const started = vi.fn()
   const player = new BufferedAudioPlayer()
-  const pending = player.play(load, 0.7, new AbortController().signal, started)
+  const pending = player.play(load, 0.7, new AbortController().signal)
   void pending.catch(() => undefined)
   const element = NativeAudio.instances[0]
   expect(element).toBeDefined()
@@ -34,9 +33,8 @@ it('unlocks native audio in the click, switches the same element to the fetched 
   expect(element!.play.mock.invocationCallOrder[0]).toBeLessThan(load.mock.invocationCallOrder[0]!)
   expect(webAudio).not.toHaveBeenCalled()
   element!.onended?.() // The activation clip must not finish the recording.
-  expect(started).not.toHaveBeenCalled()
   release()
-  await vi.waitFor(() => expect(started).toHaveBeenCalledTimes(1))
+  await vi.waitFor(() => expect(NativeAudio.instances[0]?.play).toHaveBeenCalledTimes(2))
   expect(NativeAudio.instances).toHaveLength(1)
   expect(element!.src).toMatch(/^blob:/)
   expect(element!.playbackRate).toBe(0.7)
@@ -51,14 +49,12 @@ it('cancels a delayed response without starting it or leaving the activation cli
   let release = () => {}
   const gate = new Promise<void>(resolve => { release = resolve })
   const controller = new AbortController()
-  const started = vi.fn()
-  const pending = new BufferedAudioPlayer().play(async () => { await gate; return mp3.slice().buffer }, 1, controller.signal, started)
+  const pending = new BufferedAudioPlayer().play(async () => { await gate; return mp3.slice().buffer }, 1, controller.signal)
   const stopped = expect(pending).rejects.toThrow('停止')
   controller.abort()
   await stopped
   release()
   await new Promise(resolve => setTimeout(resolve, 0))
-  expect(started).not.toHaveBeenCalled()
   expect(NativeAudio.instances[0]!.pause).toHaveBeenCalled()
   expect(NativeAudio.instances[0]!.play).toHaveBeenCalledTimes(1)
 })
@@ -74,9 +70,8 @@ it('protects the first phoneme with silence in the same native clip and retains 
     return { sampleRate: 44100, length: 3, numberOfChannels: 2, getChannelData: (channel: number) => channels[channel]! }
   })
   vi.stubGlobal('OfflineAudioContext', class { decodeAudioData = decode })
-  const started = vi.fn()
-  const pending = new BufferedAudioPlayer().play(async () => original, 1, new AbortController().signal, started)
-  await vi.waitFor(() => expect(started).toHaveBeenCalledTimes(1))
+  const pending = new BufferedAudioPlayer().play(async () => original, 1, new AbortController().signal)
+  await vi.waitFor(() => expect(NativeAudio.instances[0]?.play).toHaveBeenCalledTimes(2))
   const element = NativeAudio.instances[0]!
   try {
     const response = await fetch(element.src)
@@ -123,8 +118,7 @@ it('does not create a playback URL or start audio after cancellation during deco
   vi.stubGlobal('OfflineAudioContext', class { decodeAudioData = decode })
   const createUrl = vi.spyOn(URL, 'createObjectURL')
   const controller = new AbortController()
-  const started = vi.fn()
-  const pending = new BufferedAudioPlayer().play(async () => mp3.slice().buffer, 1, controller.signal, started)
+  const pending = new BufferedAudioPlayer().play(async () => mp3.slice().buffer, 1, controller.signal)
   const stopped = expect(pending).rejects.toThrow('停止')
   await vi.waitFor(() => expect(decode).toHaveBeenCalledTimes(1))
   controller.abort()
@@ -132,7 +126,6 @@ it('does not create a playback URL or start audio after cancellation during deco
   release()
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(createUrl).not.toHaveBeenCalled()
-  expect(started).not.toHaveBeenCalled()
   expect(NativeAudio.instances[0]!.play).toHaveBeenCalledTimes(1)
 })
 
@@ -142,12 +135,10 @@ it('bounds a stalled browser activation and releases the media element without r
     vi.stubGlobal('Audio', class extends NativeAudio {
       play = vi.fn(() => new Promise<void>(() => {}))
     })
-    const started = vi.fn()
-    const pending = new BufferedAudioPlayer().play(async () => mp3.slice().buffer, 1, new AbortController().signal, started)
+    const pending = new BufferedAudioPlayer().play(async () => mp3.slice().buffer, 1, new AbortController().signal)
     const failure = expect(pending).rejects.toThrow('浏览器未能启动音频')
     await vi.advanceTimersByTimeAsync(4001)
     await failure
-    expect(started).not.toHaveBeenCalled()
     expect(NativeAudio.instances[0]!.pause).toHaveBeenCalledTimes(1)
     expect(NativeAudio.instances[0]!.removeAttribute).toHaveBeenCalledWith('src')
   } finally { vi.useRealTimers() }

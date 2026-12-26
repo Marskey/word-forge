@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { locale, t } from '../i18n'
 import { computed, onMounted, ref } from 'vue'
+import AppIcon from './AppIcon.vue'
 import { useAccount } from '../stores/account'
 import { useLibrary } from '../stores/library'
 import { repository } from '../adapters/database'
@@ -29,12 +30,14 @@ async function signOut() { try { await account.signOut() } catch { /* Account er
 </script>
 
 <template>
-  <section id="cloud-sync" class="panel cloud-panel" aria-labelledby="cloud-title">
-    <div class="section-title"><h2 id="cloud-title">{{ t('账号与同步') }}</h2><span v-if="!account.configured" class="tiny-badge">{{ t('未配置') }}</span></div>
+  <section id="cloud-sync" class="settings-group cloud-group" aria-labelledby="cloud-title">
+    <div class="section-title"><h2 id="cloud-title"><AppIcon name="wifi" />{{ t('账号与同步') }}</h2><span v-if="!account.configured" class="tiny-badge">{{ t('未配置') }}</span></div>
     <template v-if="account.configured && account.user">
-      <p class="account-email">{{ account.user.email }}</p>
-      <p class="sync-state" role="status">{{ library.syncing ? t('正在同步…') : library.syncError ? t('同步未完成，当前显示本机副本') : library.lastSyncedAt ? t('已同步 · {0}', new Date(library.lastSyncedAt).toLocaleTimeString(locale)) : t('等待同步') }}</p>
-      <div class="flex flex-wrap gap-3"><button class="btn btn-primary" :disabled="busy" @click="sync">{{ t('立即同步') }}</button><RouterLink to="/account?reset=1" class="btn btn-outline">{{ t('修改密码') }}</RouterLink><button class="btn btn-outline" :disabled="busy" @click="signOut">{{ t('退出登录') }}</button></div>
+      <div class="setting-row">
+        <span class="account-email">{{ account.user.email }}</span>
+        <span class="sync-state" role="status">{{ library.syncing ? t('正在同步…') : library.syncError ? t('同步未完成，当前显示本机副本') : library.lastSyncedAt ? t('已同步 · {0}', new Date(library.lastSyncedAt).toLocaleTimeString(locale)) : t('等待同步') }}</span>
+      </div>
+      <div class="setting-actions"><button class="btn btn-primary" :disabled="busy" @click="sync">{{ t('立即同步') }}</button><RouterLink to="/account?reset=1" class="btn btn-outline">{{ t('修改密码') }}</RouterLink><button class="btn btn-outline" :disabled="busy" @click="signOut">{{ t('退出登录') }}</button></div>
       <div v-if="added" class="local-upload">
         <h3>{{ t('上传本机词库') }}</h3><p>{{ t('{0} 个单词 · {1} 条复习记录 · {2} 个新词', local.words.length, local.events.length, added) }}</p>
         <label><input v-model="confirmed" type="checkbox" :disabled="busy" />{{ t('上传到 {0}', account.user.email ?? t('当前账号')) }}</label>
@@ -50,15 +53,10 @@ async function signOut() { try { await account.signOut() } catch { /* Account er
 </template>
 
 <style scoped>
-.cloud-panel { padding: 28px; margin-bottom: 22px; scroll-margin-top: 24px; }
-.cloud-panel > .section-title { margin-bottom: 20px; }
-.cloud-panel span.settings-hint { margin: 0; }
-.account-email { font-weight: 600; overflow-wrap: anywhere; }
-.sync-state { color: #78896e; font-size: 12px; margin: 10px 0 20px; }
-.cloud-panel > [role] { margin-top: 18px; }
+.account-email { font-weight: 550; overflow-wrap: anywhere; }
+.sync-state { color: #59764d; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
 .local-upload { border-top: 1px solid #e6e9e0; padding-top: 22px; margin-top: 24px; }
 .local-upload > p { font-size: 12px; color: #78896e; margin: 12px 0; }
 .local-upload label { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
 .local-upload input { accent-color: #52744a; }
-@media (max-width: 700px) { .cloud-panel { padding: 22px 20px; } }
 </style>

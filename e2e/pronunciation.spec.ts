@@ -210,12 +210,12 @@ test('collegiate explains its unmatched IPA and can switch directly to paired MW
   entry.enrichment.lemma = 'collegiate'
   entry.enrichment.pronunciation = { source: 'wiktionary', entryId: 'collegiate', dialect: 'unspecified', notation: 'ipa', transcription: entry.phonetic }
   const mw = { source: 'merriam-webster', product: 'collegiate', entryId: 'collegiate', dialect: 'en-US', notation: 'mw', transcription: 'kə-ˈlē-jət', recordingUrl: 'https://media.merriam-webster.com/audio/prons/en/us/mp3/c/colleg05.mp3', recordingSourceUrl: 'https://www.merriam-webster.com/dictionary/collegiate' }
-  await page.route('**/api/audio-download?**', route => route.fulfill({ json: { merriamWebster: false } }))
   await page.route('**/api/pronunciation?**', route => route.fulfill({ json: { choices: [
     { id: 'without-audio', label: '无录音', pronunciation: { ...mw, transcription: '-jē-ət', recordingUrl: undefined }, credit: { name: 'Merriam-Webster', url: mw.recordingSourceUrl } },
     { id: 'with-audio', label: '配套真人录音', pronunciation: mw, credit: { name: 'Merriam-Webster', url: mw.recordingSourceUrl } },
   ], warnings: [] } }))
   await page.addInitScript(() => {
+    localStorage.setItem('wordforge-preferences-v1', JSON.stringify({ audioLeadInMs: 0 }))
     const recordings: string[] = []
     Reflect.set(window, '__pairedRecordings', recordings)
     Object.defineProperty(window, 'Audio', { value: class {

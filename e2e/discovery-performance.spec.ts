@@ -15,7 +15,7 @@ test('discovery reuses its validated snapshot when returning from settings', asy
   expect(requests).toHaveLength(2)
   await navigation.getByRole('link', { name: '数据与设置', exact: true }).click()
   const settings = page.getByRole('region', { name: '发现单词', exact: true })
-  await settings.getByLabel('CEFR 等级', { exact: true }).selectOption('A1')
+  await settings.getByRole('radio', { name: 'A1', exact: true }).check()
 
   // A return visit must work even if fetching the same public files now fails.
   await page.route('**/data/oxford-5000*.json', route => route.abort())

@@ -7,7 +7,8 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "dictionary:export": "python3 scripts/export-oxford-quick-lookup.py",
+    "dictionary:translate": "python3 scripts/translate-merriam-webster.py",
+    "dictionary:export": "python3 scripts/export-merriam-webster.py",
     "dev": "vite --host 0.0.0.0",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
@@ -18,6 +19,7 @@
     "test:e2e": "playwright test",
     "test:e2e:webkit": "playwright test --config playwright.webkit.config.ts",
     "test:e2e:cloud": "playwright test --config playwright.cloud.config.ts",
+    "test:offline": "playwright test --config playwright.offline.config.ts",
     "test:db": "node scripts/test-db.mjs",
     "check": "npm run typecheck && npm run lint && npm test && npm run build && npm run test:e2e && npm run test:e2e:cloud"
   },

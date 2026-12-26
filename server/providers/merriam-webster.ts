@@ -1,11 +1,8 @@
 import { mwProducts, type MerriamWebsterProduct, type PronunciationChoice } from '../../src/domain/content.ts'
 import { array, object, text } from '../http.ts'
 
-export function mwRecordingUrl(filename: string): string | undefined {
-  if (!/^[a-z0-9_-]+$/i.test(filename)) return
-  const folder = filename.startsWith('bix') ? 'bix' : filename.startsWith('gg') ? 'gg' : /^[a-z]/i.test(filename) ? filename[0]!.toLowerCase() : 'number'
-  return `https://media.merriam-webster.com/audio/prons/en/us/mp3/${folder}/${filename}.mp3`
-}
+import { mwRecordingUrl } from '../../src/domain/recording.ts'
+export { mwRecordingUrl }
 
 // Read only pronunciation objects belonging to the exact spelling, including
 // fully spelled derived run-ons. Never borrow a parent or sibling's recording.

@@ -2,7 +2,10 @@
 import { t } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Word } from '../domain/models'
-import { lookupLocalDictionary, type LocalDictionaryEntry } from '../adapters/oxford-chinese'
+import { lookupKey, lookupLocalDictionary, type DictionaryPart, type LocalDictionaryEntry } from '../adapters/local-dictionary'
+import { mwRecordingUrl } from '../domain/recording'
+import { localLearningContent } from '../adapters/dictionary'
+import type { DictionaryPronunciation, LookupSnapshot } from '../domain/content'
 import { audio } from '../adapters/audio'
 import { useLibrary } from '../stores/library'
 import { useModalDialog } from '../composables/use-modal-dialog'
@@ -12,7 +15,7 @@ import SenseContent from './SenseContent.vue'
 import ExampleSentence from './ExampleSentence.vue'
 
 const props = defineProps<{ lemma: string; initialWord?: Word }>()
-const emit = defineEmits<{ close: []; collect: [lemma: string] }>()
+const emit = defineEmits<{ close: []; collect: [lemma: string, snapshot?: LookupSnapshot] }>()
 const store = useLibrary()
 const dialog = ref<HTMLDialogElement>()
 const closeButton = ref<HTMLButtonElement>()
@@ -20,64 +23,30 @@ const { showModal, close } = useModalDialog(dialog)
 const existing = computed(() => store.data.words.find(word => word.lemma === props.lemma))
 const word = computed(() => existing.value ?? props.initialWord)
 const entries = ref<LocalDictionaryEntry[]>([])
-const displayEntries = computed(() => entries.value.map(entry => ({
-  ...entry,
-  blocks: dictionaryBlocks(entry),
-})))
+const pronunciation = computed<DictionaryPronunciation | undefined>(() => {
+  const entry = entries.value.find(item => item.audioId && lookupKey(item.headword) === lookupKey(props.lemma))
+  if (!entry?.audioId) return
+  return {
+    source: 'merriam-webster', dialect: 'en-US', notation: 'mw', entryId: String(entry.id),
+    transcription: entry.collegiate.find(([kind]) => kind === 'pr')?.[1] ?? '',
+    recordingUrl: mwRecordingUrl(entry.audioId),
+    recordingSourceUrl: `https://www.merriam-webster.com/dictionary/${encodeURIComponent(entry.headword)}`,
+  }
+})
 const busy = ref(false)
 const error = ref('')
 let controller: AbortController | undefined
 let alive = true
 let previousFocus: HTMLElement | null = null
 
-type PronunciationPart = { text: string; system?: string }
-type DictionaryBlock = { kind: 'pronunciation' | 'heading' | 'sense' | 'example' | 'reference' | 'definition'; text: string; number?: string; parts?: PronunciationPart[] }
-const senseMarker = /^([①-⑳㉑-㉟㊱-㊿])\s*(.*)$/u
-const grammarHeading = /^(?:[A-Z]\.\s|(?:(?:transitive|intransitive|reflexive|modal|auxiliary|plural|singular)\s+)*(?:noun|verb|adjective|adverb|pronoun|preposition|conjunction|determiner|exclamation|interjection|abbreviation)\b|PHRASAL VERBS\b)/u
-
-function dictionaryBlocks(entry: LocalDictionaryEntry): DictionaryBlock[] {
-  const blocks: DictionaryBlock[] = []
-  for (let index = 0; index < entry.blocks.length; index++) {
-    const text = entry.blocks[index]!
-    if (index === 0) {
-      const parts = pronunciationParts(displayBlock(entry, text))
-      if (parts.some(part => part.system)) { blocks.push({ kind: 'pronunciation', text, parts }); continue }
-    }
-    const sense = text.match(senseMarker)
-    if (sense) {
-      let definition = sense[2]!
-      // Some exported senses put their number on a separate line.
-      const next = entry.blocks[index + 1]
-      if (!definition && next && !senseMarker.test(next) && !grammarHeading.test(next) && !/^[▸→]/u.test(next)) {
-        definition = next
-        index++
-      }
-      blocks.push({ kind: 'sense', number: sense[1]!.normalize('NFKC'), text: definition })
-    } else if (grammarHeading.test(text)) blocks.push({ kind: 'heading', text })
-    else if (text.startsWith('▸')) blocks.push({ kind: 'example', text: text.slice(1).trimStart() })
-    else blocks.push({ kind: text.startsWith('→') ? 'reference' : 'definition', text })
-  }
-  return blocks
+function numbered(parts: DictionaryPart[]) {
+  let number = 0
+  return parts.map(([kind, text, meaningZh]) => ({ kind, text, meaningZh, number: kind === 'dt' ? ++number : undefined }))
 }
 
-function displayBlock(entry: LocalDictionaryEntry, block: string): string {
-  if (!block.startsWith(entry.headword)) return block
-  const pronunciation = block.slice(entry.headword.length)
-  return /^\s+(?:\d+\s+)?(?:\|\s*)?(?:AmE|BrE|NOAD|IPA)\b/u.test(pronunciation) ? pronunciation.trimStart() : block
-}
-
-function pronunciationParts(block: string): PronunciationPart[] {
-  const parts: PronunciationPart[] = []
-  let offset = 0
-  for (const match of block.matchAll(/(?:\bAmE\s+)?\b(NOAD|IPA)\s*\|?\s*([^|]+)\|/gu)) {
-    const prefix = block.slice(offset, match.index).trim()
-    if (prefix && prefix !== '|') parts.push({ text: prefix })
-    parts.push({ system: match[1]!, text: match[2]!.trim() })
-    offset = match.index + match[0].length
-  }
-  const remainder = block.slice(offset).trim()
-  if (remainder) parts.push({ text: remainder })
-  return parts
+function collect() {
+  const result = localLearningContent(props.lemma, entries.value)
+  emit('collect', props.lemma, result ? { lemma: props.lemma, pronunciationSource: 'merriam-webster', result } : undefined)
 }
 
 async function lookup() {
@@ -115,33 +84,36 @@ onBeforeUnmount(() => { alive = false; controller?.abort(); audio.stop(); close(
       <h3 class="lookup-lemma" lang="en">{{ lemma }}</h3>
       <p v-if="busy" role="status">{{ t('正在查词…') }}</p>
       <p v-if="error" class="alert alert-error" role="alert">{{ t(error) }}<button class="text-link" :disabled="busy" @click="lookup">{{ t('重试查词') }}</button></p>
-      <AudioButton :text="lemma" system-only :label="t('播放单词发音')" />
+      <AudioButton :text="lemma" :pronunciation="pronunciation" :system-only="!pronunciation" :label="t('播放单词发音')" />
       <template v-if="word"><p v-if="word.phonetic" class="muted">{{ word.phonetic }}</p><SenseContent :word="word" /></template>
       <template v-else>
-        <article v-for="(entry, index) in displayEntries" :key="index" class="local-entry">
-          <h4 v-if="entry.headword !== lemma || entries.length > 1" lang="en">{{ entry.headword }}</h4>
-          <template v-for="(block, blockIndex) in entry.blocks" :key="blockIndex">
-            <p v-if="block.kind === 'pronunciation'" class="local-pronunciations">
-              <template v-for="(part, partIndex) in block.parts" :key="partIndex">
-                <span v-if="part.system" class="local-pronunciation">
-                  <span class="local-pronunciation-label">{{ part.system }}</span> <span>{{ part.text }}</span>
-                </span>
-                <span v-else class="local-inflections">{{ part.text }}</span>
+        <article v-for="entry in entries" :key="entry.id" class="local-entry" lang="en">
+          <h4 v-if="entry.headword !== lemma || entries.length > 1">{{ entry.headword }}</h4>
+          <template v-for="section in (['collegiate', 'thesaurus'] as const)" :key="section">
+            <component :is="section === 'thesaurus' && entry.collegiate.length ? 'details' : 'div'" v-if="entry[section].length">
+              <summary v-if="section === 'thesaurus' && entry.collegiate.length" class="text-link">Thesaurus</summary>
+              <template v-for="(block, index) in numbered(entry[section])" :key="index">
+                <h5 v-if="block.kind === 'pos'" class="local-grammar-heading">{{ block.text }}</h5>
+                <p v-else-if="block.kind === 'pr'" class="local-pronunciation"><span class="local-pronunciation-label">MW</span>{{ block.text }}</p>
+                <div v-else-if="block.kind === 'dt'" class="local-sense">
+                  <span class="local-sense-number">{{ block.number }}</span>
+                  <div>
+                    <p><ExampleSentence :text="block.text" /></p>
+                    <p v-if="block.meaningZh" class="local-meaning" lang="zh-Hans">{{ block.meaningZh }}</p>
+                  </div>
+                </div>
+                <div v-else :class="block.kind === 'vi' ? 'local-example' : 'local-reference'">
+                  <p><ExampleSentence :text="block.text" /></p>
+                  <p v-if="block.meaningZh" class="local-meaning" lang="zh-Hans">{{ block.meaningZh }}</p>
+                </div>
               </template>
-            </p>
-            <h5 v-else-if="block.kind === 'heading'" class="local-grammar-heading"><span>{{ block.text }}</span></h5>
-            <div v-else-if="block.kind === 'sense'" class="local-sense">
-              <span class="local-sense-number">{{ block.number }}</span>
-              <p><ExampleSentence :text="block.text" /></p>
-            </div>
-            <p v-else-if="block.kind === 'example'" class="local-example"><ExampleSentence :text="block.text" /></p>
-            <p v-else :class="`local-${block.kind}`"><ExampleSentence :text="block.text" /></p>
+            </component>
           </template>
         </article>
-        <p v-if="entries.length" class="muted text-xs">{{ t('牛津英汉汉英词典') }}</p>
+        <p v-if="entries.length" class="muted text-xs">Merriam-Webster</p>
       </template>
     </div>
-    <footer class="editor-footer"><RouterLink v-if="existing" :to="`/words/${existing.id}`" class="btn btn-primary" @click="emit('close')">{{ t('查看已收藏') }}</RouterLink><button v-else type="button" class="btn btn-primary" @click="emit('collect', lemma)"><AppIcon name="plus" :size="18" />{{ t('收藏') }}</button></footer>
+    <footer class="editor-footer"><RouterLink v-if="existing" :to="`/words/${existing.id}`" class="btn btn-primary" @click="emit('close')">{{ t('查看已收藏') }}</RouterLink><button v-else type="button" class="btn btn-primary" :disabled="busy" @click="collect"><AppIcon name="plus" :size="18" />{{ t('收藏') }}</button></footer>
   </dialog>
 </template>
 
@@ -155,18 +127,15 @@ onBeforeUnmount(() => { alive = false; controller?.abort(); audio.stop(); close(
 .local-entry { overflow-wrap: anywhere; line-height: 1.8; margin-bottom: 28px; }
 .local-entry + .local-entry { padding-top: 24px; border-top: 1px solid #dfe6d9; }
 .local-entry > h4 { font-family: Georgia, serif; font-size: 24px; font-weight: 500; margin-bottom: 12px; }
-.local-pronunciations { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 24px; margin: 8px 0 22px; }
-.local-pronunciation { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 100%; }
+.local-pronunciation { display: flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 100%; }
 .local-pronunciation-label { flex-shrink: 0; color: #849087; font-size: 11px; letter-spacing: .03em; }
-.local-inflections { flex-basis: 100%; color: #5c6b61; font-size: 13px; }
 .local-grammar-heading { display: flex; align-items: center; gap: 12px; margin: 28px 0 14px; color: #46613d; font-size: 13px; font-weight: 650; }
 .local-grammar-heading::after { content: ''; flex: 1; min-width: 24px; height: 1px; background: #dfe6d9; }
 .local-sense { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: baseline; gap: 10px; margin: 24px 0 12px; padding: 12px 14px; border-radius: 10px; background: #f2f5ed; }
 .local-grammar-heading + .local-sense { margin-top: 0; }
 .local-sense-number { align-self: start; display: grid; place-items: center; width: 24px; min-height: 24px; border-radius: 6px; background: #dfe8d4; color: #456239; font-size: 12px; font-weight: 700; }
-.local-sense p, .local-definition { font-size: 15px; font-weight: 600; color: #293b33; }
-.local-sense p { margin: 0; }
-.local-definition { margin: 12px 0; }
+.local-sense p { margin: 0; font-size: 15px; font-weight: 600; color: #293b33; }
+.local-entry .local-meaning { margin-top: 4px; font-size: 14px; font-weight: 400; color: #46613d; }
 .local-example { margin: 8px 0 8px 25px; padding-left: 22px; border-left: 2px solid #e3e9dc; color: #5d6a62; font-size: 14px; }
 .local-reference { margin: 10px 0 10px 49px; color: #71806c; font-size: 12px; }
 @media (max-width: 640px) {

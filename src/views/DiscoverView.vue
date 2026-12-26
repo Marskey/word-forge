@@ -9,10 +9,11 @@ import { discoverySentence } from '../domain/discovery-sentence'
 import { audio } from '../adapters/audio'
 import { ignoreOxfordWord, oxfordIgnoredKey, readIgnoredOxford } from '../adapters/oxford-ignored'
 import { loadOxfordDiscovery } from '../adapters/oxford-discovery'
-import { translateDiscoverySentence } from '../adapters/discovery-translation'
+import { lookupLocalDictionary } from '../adapters/local-dictionary'
 import { useLibrary } from '../stores/library'
 import { useAccount } from '../stores/account'
 import { useDiscoveryPreferences } from '../stores/discovery-preferences'
+import type { LookupSnapshot } from '../domain/content'
 import WordLookupDialog from '../components/WordLookupDialog.vue'
 import WordEditor from '../components/WordEditor.vue'
 
@@ -26,6 +27,7 @@ const loading = ref(true)
 const error = ref('')
 const examples = shallowRef(new Map<string, OxfordExample[]>())
 const lookupLemma = ref('')
+const collectionLookup = ref<LookupSnapshot>()
 const editingLemma = ref('')
 const ignored = ref(new Set<string>())
 const ignoreError = ref('')
@@ -74,18 +76,26 @@ function resetTranslation() {
   translationError.value = ''
 }
 
-async function translate() {
-  const sentence = example.value?.text
-  if (!sentence || translating.value || translation.value) return
+async function loadBack() {
+  const word = current.value
+  if (!word || translating.value || translation.value) return
+  if (example.value?.translation) {
+    translation.value = example.value.translation
+    return
+  }
   const controller = new AbortController()
   translationController = controller
   translating.value = true
   translationError.value = ''
   try {
-    const result = await translateDiscoverySentence(sentence, controller.signal)
-    if (alive && translationController === controller) translation.value = result.translation
-  } catch (e) {
-    if (alive && translationController === controller && !controller.signal.aborted) translationError.value = e instanceof Error ? e.message : 'AI 翻译失败，请重试。'
+    const entries = await lookupLocalDictionary(word.lemma, controller.signal)
+    if (!alive || translationController !== controller) return
+    const definitions = entries.flatMap(entry => entry.collegiate.filter(([kind]) => kind === 'dt'))
+    const first = definitions.find(part => part[2]) ?? definitions[0]
+    translation.value = first?.[2] || first?.[1] || saved.value?.meaningZh || ''
+    if (!translation.value) translationError.value = '本地词典未收录这个词。'
+  } catch {
+    if (alive && translationController === controller) translationError.value = '本地词典暂不可用，请重试。'
   } finally {
     if (translationController === controller) translating.value = false
   }
@@ -96,7 +106,7 @@ function flip(direction = -1) {
   resetGesture()
   const restoreFocus = deckElement.value?.contains(document.activeElement)
   flipAngle.value += direction * 180
-  if (flipped.value) void translate()
+  if (flipped.value) void loadBack()
   // The active face becomes inert; keep keyboard navigation on the card.
   if (restoreFocus) void nextTick(() => deckElement.value?.focus({ preventScroll: true }))
 }
@@ -330,12 +340,13 @@ function openLookup(lemma: string) {
   lookupLemma.value = normalizeLemma(lemma)
 }
 
-function collectFromLookup(lemma: string) {
+function collectFromLookup(lemma: string, snapshot?: LookupSnapshot) {
+  collectionLookup.value = snapshot
   lookupLemma.value = ''
   editingLemma.value = lemma
 }
 
-function closeEditor() { editingLemma.value = '' }
+function closeEditor() { editingLemma.value = ''; collectionLookup.value = undefined }
 
 watch([level, onlyNew], resetDeck)
 watch(() => account.scope, () => { ignored.value = new Set(); readIgnored(); resetDeck() }, { immediate: true, flush: 'sync' })
@@ -359,21 +370,21 @@ onBeforeUnmount(() => { alive = false; resetGesture(); resetTranslation(); windo
       <div :key="`${current.lemma}:${example?.text}`" class="oxford-flip">
         <div class="oxford-surface" :style="{ transform: `rotateY(${flipAngle}deg)` }">
           <div v-for="side in ['front', 'back']" :key="side" class="panel oxford-face" :class="`oxford-${side}`" :inert="(side === 'back') !== flipped" :aria-hidden="(side === 'back') !== flipped">
-            <div class="oxford-position"><div class="oxford-card-actions"><span v-if="saved">{{ saved.archivedAt ? t('已归档') : t('已收藏') }}</span><button type="button" class="text-link" :aria-pressed="side === 'back'" @click="flip()">{{ side === 'back' ? t('查看原文') : t('AI 翻译') }}</button><button class="text-link" @click="ignoreCurrent">{{ t('忽略此词') }}</button></div></div>
+            <div class="oxford-position"><div class="oxford-card-actions"><span v-if="saved">{{ saved.archivedAt ? t('已归档') : t('已收藏') }}</span><button type="button" class="text-link" :aria-pressed="side === 'back'" @click="flip()">{{ side === 'back' ? t('查看原文') : t(example?.translation ? '查看译文' : '查看释义') }}</button><button class="text-link" @click="ignoreCurrent">{{ t('忽略此词') }}</button></div></div>
             <div v-if="side === 'front'" class="oxford-face-content">
               <template v-if="example">
                 <p class="oxford-sentence" data-testid="oxford-sentence" lang="en"><template v-for="(part, partIndex) in example.parts" :key="partIndex"><button v-if="part.lookup" type="button" class="sentence-word" :class="{ 'target-word': part.target }" :aria-label="t('查询单词 {0}', part.lookup)" @click="openLookup(part.lookup)">{{ part.text }}</button><span v-else>{{ part.text }}</span></template></p>
               </template>
             </div>
             <div v-else class="oxford-face-content" :aria-busy="translating" aria-live="polite">
-              <p v-if="translating" class="oxford-translation-status" role="status">{{ t('正在翻译…') }}</p>
+              <p v-if="translating" class="oxford-translation-status" role="status">{{ t('正在查词…') }}</p>
               <template v-else-if="translationError">
                 <p class="oxford-translation-error" role="alert">{{ t(translationError) }}</p>
-                <button type="button" class="btn btn-soft" @click="translate">{{ t('重新翻译') }}</button>
+                <button type="button" class="btn btn-soft" @click="loadBack">{{ t('重试查词') }}</button>
               </template>
               <template v-else-if="translation">
                 <p class="oxford-translation" data-testid="oxford-translation" lang="zh-CN">{{ translation }}</p>
-                <span class="oxford-translation-credit">{{ t('AI 翻译') }}</span>
+                <span v-if="!example?.translation" class="oxford-translation-credit" lang="en">{{ current.lemma }}</span>
               </template>
             </div>
           </div>
@@ -382,7 +393,7 @@ onBeforeUnmount(() => { alive = false; resetGesture(); resetTranslation(); windo
     </Transition>
   </section>
   <WordLookupDialog v-if="lookupLemma" :key="lookupLemma" :lemma="lookupLemma" @close="lookupLemma = ''" @collect="collectFromLookup" />
-  <WordEditor v-if="editingLemma" :key="editingLemma" :initial-lemma="editingLemma" @close="closeEditor" @saved="closeEditor" />
+  <WordEditor v-if="editingLemma" :key="editingLemma" :initial-lemma="editingLemma" :initial-lookup="collectionLookup" @close="closeEditor" @saved="closeEditor" />
 </template>
 
 <style scoped>

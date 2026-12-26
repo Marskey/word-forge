@@ -2,7 +2,7 @@
 import { t } from '../i18n'
 import { computed } from 'vue'
 import type { Word } from '../domain/models'
-import { examplesFor, hasExample, sensesFor } from '../domain/senses'
+import { examplesFor, sensesFor } from '../domain/senses'
 import { pronunciationFor } from '../domain/content'
 import ContentCredit from './ContentCredit.vue'
 import SenseExample from './SenseExample.vue'
@@ -26,7 +26,6 @@ function distinctPronunciation(sense: ReturnType<typeof sensesFor>[number]): boo
       <div v-if="sense.definition" class="detail-block"><p lang="en"><ExampleSentence :text="sense.definition" /></p><ContentCredit :credit="sense.sources.definition" /></div>
       <SenseExample v-for="example in examplesFor(sense)" :key="example.id" :text="example.text" :translation="example.translation" :source="example.source" :translation-source="example.translationSource" />
       <div v-if="sense.pronunciation && distinctPronunciation(sense)" class="sense-pronunciation"><span>{{ sense.pronunciation.transcription }}</span><AudioButton :text="word.lemma" :pronunciation="sense.pronunciation" :label="t('播放此词义发音')" /></div>
-      <p v-if="!sense.definition || !sense.meaningZh || !hasExample(sense) || (sense.exampleText && !sense.exampleTranslation)" class="settings-hint">{{ t('此词义内容待补全，可在编辑单词中查询或使用 DeepSeek 补全。') }}</p>
     </section>
   </SenseGroups>
 </template>

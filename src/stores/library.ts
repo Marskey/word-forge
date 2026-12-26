@@ -10,7 +10,6 @@ import { importData } from '../adapters/data-transfer'
 import type { ImportData } from '../domain/import-data'
 import { CloudRepository } from '../adapters/cloud-repository'
 import { getCloudClient } from '../adapters/supabase'
-import { setAudioCacheScope } from '../adapters/audio-cache'
 import { audio } from '../adapters/audio'
 import { schedulerAdapter } from '../adapters/scheduler'
 import { useAccount } from './account'
@@ -26,6 +25,7 @@ export const useLibrary = defineStore('library', () => {
   const saving = ref(false)
   const notice = ref('')
   const syncing = ref(false)
+  const pending = ref(0)
   const syncError = ref('')
   const lastSyncedAt = ref<string | null>(null)
   const cloud = computed(() => Boolean(account.user))
@@ -42,13 +42,13 @@ export const useLibrary = defineStore('library', () => {
     if (scope === account.scope) return
     scope = account.scope; generation++; refreshSequence++
     const previous = cache
-    cache = account.user ? new LocalRepository(`wordforge-user-v1:${account.user.id}`) : undefined
+    cache = account.user ? new LocalRepository(`wordforge-user-v1:${account.user.id}`, true) : undefined
     backend = account.user ? new CloudRepository(getCloudClient()!, account.user.id) : repository
     data.value = empty(); ready.value = false; saving.value = false
+    pending.value = 0; syncing.value = false
     error.value = ''; syncError.value = ''; notice.value = ''; lastSyncedAt.value = null; savedAt.value = null
-    audio.stop(); audio.clearPrepared()
+    audio.stop()
     void previous?.close()
-    void setAudioCacheScope(account.user?.id).catch(() => undefined)
   }
   watch(() => account.scope, () => { selectScope(); void refresh().catch(() => undefined) }, { flush: 'sync' })
 
@@ -58,20 +58,41 @@ export const useLibrary = defineStore('library', () => {
     if (!account.user) { data.value = empty(); ready.value = true; return }
     const current = generation, sequence = ++refreshSequence, source = backend, localCache = cache
     const active = () => generation === current && refreshSequence === sequence
-    syncing.value = cloud.value
-    if (localCache && !ready.value) {
-      try { const snapshot = await localCache.snapshot(); if (active()) { data.value = snapshot; ready.value = true } }
-      catch { /* The authoritative cloud read can still succeed. */ }
-    }
+    syncing.value = cloud.value && navigator.onLine
     try {
-      const snapshot = await source.snapshot()
+      const changes = await localCache?.pendingChanges() ?? []
       if (!active()) return
-      data.value = snapshot; now.value = new Date(); ready.value = true; error.value = ''; syncError.value = ''
-      if (localCache) {
-        lastSyncedAt.value = new Date().toISOString()
-        try { await localCache.replaceSnapshot(snapshot) }
-        catch { if (active()) notice.value = '云端已同步，本机副本未能保存；离线查看可能不可用。' }
+      pending.value = changes.length
+      if (localCache && (!ready.value || changes.length || !navigator.onLine)) {
+        const snapshot = await localCache.snapshot()
+        if (!active()) return
+        if (!navigator.onLine || changes.length || snapshot.words.length) {
+          data.value = snapshot; ready.value = true; now.value = new Date()
+        }
       }
+      if (!navigator.onLine) return
+      let snapshot = source instanceof CloudRepository ? await source.snapshot(!changes.length) : await source.snapshot()
+      if (!active()) return
+      if (localCache && changes.length && source instanceof CloudRepository) {
+        for (const change of changes) {
+          if (!active()) return
+          await source.replay(change, snapshot)
+          await localCache.acknowledge(change.key)
+          if (active()) pending.value--
+        }
+        snapshot = await source.snapshot(true)
+      }
+      if (!active()) return
+      if (localCache) {
+        try { await localCache.replaceSnapshot(snapshot) }
+        catch (e) {
+          if ((await localCache.pendingChanges()).length) throw e
+          if (active()) notice.value = '云端已同步，本机副本未能保存；离线查看可能不可用。'
+        }
+        if (!active()) return
+        lastSyncedAt.value = new Date().toISOString()
+      }
+      data.value = snapshot; now.value = new Date(); ready.value = true; error.value = ''; syncError.value = ''
     } catch (e) {
       if (!active()) return
       if (localCache) { syncError.value = e instanceof Error ? e.message : '云端同步失败，请重试。'; ready.value = true }
@@ -80,17 +101,27 @@ export const useLibrary = defineStore('library', () => {
     } finally { if (active()) syncing.value = false }
   }
 
-  async function mutate<T>(work: (source: LibraryRepository) => Promise<T>, apply?: (result: T) => void): Promise<T> {
+  async function mutate<T>(work: (source: LibraryRepository) => Promise<T>, apply?: (result: T) => void, queueable = false): Promise<T> {
     await account.initialize(); selectScope()
     if (!account.user) throw new Error('请先登录后使用此功能。')
     if (saving.value) throw new Error('正在保存，请稍候。')
-    if (cloud.value && !navigator.onLine) throw new Error('当前离线。账号词库需要联网保存，恢复网络后可重试。')
-    const current = generation, source = backend
+    const local = cache && (!navigator.onLine || pending.value > 0)
+    if (local && !queueable) throw new Error(navigator.onLine ? '请在同步完成后再执行此操作。' : '当前离线，此操作需要联网。')
+    const current = generation, source = local ? cache! : backend
     saving.value = true
     try {
+      if (local) { refreshSequence++; syncing.value = false }
       const result = await work(source)
       if (generation !== current) throw new Error('账号已切换，请在当前账号重新打开页面。')
       savedAt.value = new Date().toISOString()
+      if (local) {
+        const snapshot = await source.snapshot()
+        if (generation !== current) throw new Error('账号已切换，请在当前账号重新打开页面。')
+        pending.value++
+        data.value = snapshot; now.value = new Date()
+        if (navigator.onLine) void refresh().catch(() => undefined)
+        return result
+      }
       if (apply) {
         // An older snapshot must not replace the committed update.
         refreshSequence++
@@ -106,7 +137,7 @@ export const useLibrary = defineStore('library', () => {
     } finally { if (generation === current) saving.value = false }
   }
 
-  const saveWord = (draft: WordDraft, id?: string, updatedAt?: string) => mutate(source => source.saveWord(draft, id, updatedAt))
+  const saveWord = (draft: WordDraft, id?: string, updatedAt?: string) => mutate(source => source.saveWord(draft, id, updatedAt), undefined, true)
   const archiveWord = (id: string, archived: boolean) => mutate(source => source.archiveWord(id, archived))
   const deleteWord = (id: string) => mutate(source => source.deleteWord(id))
   async function review(input: ReviewInput, item: ReviewCard) {
@@ -126,7 +157,7 @@ export const useLibrary = defineStore('library', () => {
       if (snapshot.cards[index]!.version < updated.version) snapshot.cards[index] = updated
       if (!snapshot.events.some(e => e.id === event.id)) snapshot.events.push(event)
       now.value = new Date()
-    })
+    }, true)
     return result.card
   }
   const restore = (value: ImportData) => mutate(source => importData(value, source))
@@ -134,6 +165,6 @@ export const useLibrary = defineStore('library', () => {
     if (!account.user || source === repository) throw new Error('请先登录目标账号。')
     return source.importSnapshot(await repository.snapshot())
   })
-  return { data, ready, error, now, savedAt, saving, notice, activeWords, studyPlan, due, stats, vocabulary, cloud, syncing, syncError, lastSyncedAt,
+  return { data, ready, error, now, savedAt, saving, notice, activeWords, studyPlan, due, stats, vocabulary, cloud, syncing, pending, syncError, lastSyncedAt,
     refresh, saveWord, archiveWord, deleteWord, review, restore, uploadLocal }
 })

@@ -6,6 +6,9 @@ export { expect } from '@playwright/test'
 // authenticated session. Cloud tests separately cover the real cloud adapter,
 // login/logout, account isolation and server protocol without this replacement.
 export async function installStudyFixture(context: BrowserContext) {
+  // Online-provider tests must not depend on a developer's private dictionary installation.
+  // Page-level routes in local dictionary tests override this fallback.
+  await context.route('**/api/local-dictionary?**', route => route.fulfill({ status: 404 }))
   const session = cloudFixture().session('study@example.com')
   await context.addInitScript(({ session }) => {
     if (!localStorage.getItem('wordforge-auth-v1:127.0.0.1:54321')) localStorage.setItem('wordforge-auth-v1:127.0.0.1:54321', JSON.stringify(session))

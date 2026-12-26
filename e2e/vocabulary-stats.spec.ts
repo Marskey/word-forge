@@ -38,7 +38,7 @@ test('vocabulary totals and per-family mastery use saved FSRS history and surviv
   await expect(page.getByRole('region', { name: '词汇积累' })).toBeVisible()
   await page.evaluate(async snapshot => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('wordforge-v1', 1)
+      const request = indexedDB.open('wordforge-v1')
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })

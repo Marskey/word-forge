@@ -1,4 +1,4 @@
-import { pronunciationFor, sensePriorityLevels, type ContentField, type LookupEntry, type PersonalExample, type SourceCredit, type WordSense, type SensePriorityLevel } from './content'
+import { pronunciationFor, type LookupEntry, type PersonalExample, type SourceCredit, type WordSense, type SenseField } from './content'
 import type { WordDraft } from './models'
 
 export function senseFromEntry(entry: LookupEntry): WordSense {
@@ -62,57 +62,25 @@ export function validateSenses(value: unknown): WordSense[] {
       hasPrimary = true
     }
     if (!sense.sources || typeof sense.sources !== 'object' || Array.isArray(sense.sources)) throw new Error('词义缺少来源信息。')
-    if (sense.learningPriority !== undefined) {
-      const priority = sense.learningPriority
-      if (!priority || !sensePriorityLevels.includes(priority.level) || typeof priority.definition !== 'string' || priority.definition.length > 1000
-        || typeof priority.partOfSpeech !== 'string' || priority.partOfSpeech.length > 80 || !priority.source
-        || (priority.meaningZh !== undefined && (typeof priority.meaningZh !== 'string' || priority.meaningZh.length > 500))
-        || priority.source.name !== 'DeepSeek AI 生成' || priority.source.url !== 'https://www.deepseek.com/') throw new Error('词义学习优先级无效。')
-    }
-    return JSON.parse(JSON.stringify({ ...sense, personalExamples: validatePersonalExamples(sense.personalExamples), partOfSpeech: sense.partOfSpeech.trim(), definition: sense.definition.trim(),
+    // Ignore retired assessments in legacy backups without altering the input record.
+    if (sense.unavailableFields !== undefined && !validSenseFields(sense.unavailableFields)) throw new Error('词典引用无效。')
+    const clean = { ...sense }
+    Reflect.deleteProperty(clean, 'learningPriority')
+    return JSON.parse(JSON.stringify({ ...clean, personalExamples: validatePersonalExamples(sense.personalExamples), partOfSpeech: sense.partOfSpeech.trim(), definition: sense.definition.trim(),
       meaningZh: sense.meaningZh.trim(), exampleText: sense.exampleText.trim(), exampleTranslation: sense.exampleTranslation.trim() })) as WordSense
   })
 }
 
 export const senseTextFields = ['definition', 'meaningZh', 'exampleText', 'exampleTranslation'] as const
 
-// Old translations stay readable until a successful, explicitly saved edit.
-// A user's correction must never become eligible for automatic replacement.
-export function isLegacyTranslation(sense: WordSense, field: ContentField): boolean {
-  const source = sense.sources[field]
-  return (field === 'meaningZh' || field === 'exampleTranslation')
-    && source?.name === 'MyMemory 自动翻译' && !source.modified
-}
-
-export function needsAiCompletion(sense: WordSense): boolean {
-  return !sense.partOfSpeech.trim() || senseTextFields.some(field => !sense[field].trim() || isLegacyTranslation(sense, field))
-}
-
-export function sensePriorityFor(sense: WordSense): SensePriorityLevel | undefined {
-  const priority = sense.learningPriority
-  return priority && priority.definition === sense.definition && priority.partOfSpeech === sense.partOfSpeech
-    && (priority.meaningZh === undefined || priority.meaningZh === sense.meaningZh) ? priority.level : undefined
-}
-
-export function needsAiAssistance(sense: WordSense): boolean {
-  return needsAiCompletion(sense) || !sensePriorityFor(sense)
-}
-
-export function groupSenses(senses: WordSense[], preservePlacement = false) {
-  const indexed = senses.map((sense, index) => ({ sense, index }))
-  const primary = indexed.find(({ sense }) => sense.isPrimary)
-  const remaining = indexed.filter(item => item !== primary)
-  const levelFor = (sense: WordSense) => preservePlacement ? sense.learningPriority?.level : sensePriorityFor(sense)
-  const visible = [...(primary ? [primary] : []), ...remaining.filter(({ sense }) => !levelFor(sense) || levelFor(sense) === 'core')]
-  const other = remaining.filter(({ sense }) => ['useful', 'specialized'].includes(levelFor(sense) ?? ''))
-    .sort((a, b) => Number(levelFor(a.sense) === 'specialized') - Number(levelFor(b.sense) === 'specialized'))
-  // Even an entirely specialist word should offer one meaning immediately.
-  if (!visible.length && other.length) visible.push(other.shift()!)
-  return { visible, other }
+export function validSenseFields(value: unknown): value is SenseField[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= senseTextFields.length &&
+    new Set(value).size === value.length && value.every(field => senseTextFields.includes(field))
 }
 
 export function primarySenseFor(word: WordDraft): WordSense {
-  return groupSenses(sensesFor(word)).visible[0]!.sense
+  const senses = sensesFor(word)
+  return senses.find(sense => sense.isPrimary) ?? senses[0]!
 }
 
 // Keep the persisted summary and first sense aligned with the learning view.

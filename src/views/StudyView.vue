@@ -16,11 +16,9 @@ import SpellingPrompt from '../components/SpellingPrompt.vue'
 import SpellingDiff from '../components/SpellingDiff.vue'
 import WordFamily from '../components/WordFamily.vue'
 import AppIcon from '../components/AppIcon.vue'
-import { useAudioCache } from '../stores/audio-cache'
 
 const route = useRoute()
 const store = useLibrary()
-const cache = useAudioCache()
 const initialMode = cardTypes.includes(route.query.mode as CardType) ? route.query.mode as CardType : route.query.start === 'recognition' ? 'recognition' : 'all'
 const selected = ref<CardType | 'all'>(initialMode)
 type SessionItem = StudyGroup & { word: Word; retry?: boolean }
@@ -44,7 +42,6 @@ const error = ref('')
 const audioError = ref('')
 const audioInfo = ref(preferredAudioInfo())
 const playing = ref(false)
-const preparingAudio = ref(false)
 const heard = ref(false)
 const rate = ref(1)
 const input = ref<HTMLInputElement>()
@@ -102,9 +99,6 @@ async function prepare() {
   if (item) {
     // Load the lazy FSRS model before practice begins, even without time previews.
     await schedulerReady()
-    preparingAudio.value = true
-    try { await audio.prepare(pronunciationFor(item.word)) }
-    finally { preparingAudio.value = false }
   }
   await nextTick()
   if (current.value?.card.cardType === 'spelling') input.value?.focus()
@@ -204,7 +198,7 @@ function reveal(giveUp = false) {
 
 async function play() {
   const item = current.value
-  if (!item || playing.value || preparingAudio.value) return
+  if (!item || playing.value) return
   const generation = ++audioGeneration
   audioError.value = ''
   playing.value = true
@@ -273,7 +267,6 @@ onBeforeUnmount(() => { alive = false; clearTimeout(wakeTimer); audioGeneration+
 watch(() => store.now, () => {
   if (started.value && !starting.value && !saving.value && !current.value && !error.value && nextStepAt.value && Date.parse(nextStepAt.value) <= Date.now()) void advance().catch(showError)
 })
-watch(() => cache.revision, () => { if (current.value) void audio.prepare(pronunciationFor(current.value.word)) })
 </script>
 
 <template>
@@ -305,12 +298,12 @@ watch(() => cache.revision, () => { if (current.value) void audio.prepare(pronun
       <template v-if="current.card.cardType === 'recognition'">
         <h2 class="review-lemma" lang="en">{{ current.word.lemma }}</h2>
         <p v-if="current.word.phonetic" class="muted">{{ current.word.phonetic }}<small class="block text-xs">{{ current.word.enrichment?.sources.phonetic ? phoneticLabel(current.word, t) : t('手动标注') }}</small></p>
-        <button class="btn btn-soft" :disabled="playing || preparingAudio" @click="play"><AppIcon name="sound" :size="18" />{{ playing ? t('播放中…') : t('播放发音') }}</button>
+        <button class="btn btn-soft" :disabled="playing" @click="play"><AppIcon name="sound" :size="18" />{{ playing ? t('播放中…') : t('播放发音') }}</button>
         <button v-if="!revealed" ref="firstAction" class="btn btn-primary reveal-button" @click="reveal()">{{ current.recognition ? t('揭晓释义') : t('显示答案') }}<AppIcon name="arrow" :size="18" /></button>
       </template>
       <template v-else>
         <template v-if="current.card.cardType === 'spelling'"><SpellingPrompt v-if="!revealed" :key="current.card.id" :word="current.word" /></template>
-        <div v-else class="listening-prompt"><button ref="firstAction" class="listen-button" :disabled="playing || preparingAudio" :aria-label="t('播放听写发音')" @click="play"><AppIcon name="sound" :size="36" /></button><span>{{ playing ? t('仔细听…') : heard ? t('可以再次播放') : t('点击播放美式发音') }}</span><label class="speech-rate">{{ t('播放速度') }}<select v-model.number="rate" :aria-label="t('播放速度')"><option :value="0.7">{{ t('0.7× 慢速') }}</option><option :value="1">{{ t('1× 正常') }}</option><option :value="1.2">{{ t('1.2× 稍快') }}</option></select></label></div>
+        <div v-else class="listening-prompt"><button ref="firstAction" class="listen-button" :disabled="playing" :aria-label="t('播放听写发音')" @click="play"><AppIcon name="sound" :size="36" /></button><span>{{ playing ? t('仔细听…') : heard ? t('可以再次播放') : t('点击播放美式发音') }}</span><label class="speech-rate">{{ t('播放速度') }}<select v-model.number="rate" :aria-label="t('播放速度')"><option :value="0.7">{{ t('0.7× 慢速') }}</option><option :value="1">{{ t('1× 正常') }}</option><option :value="1.2">{{ t('1.2× 稍快') }}</option></select></label></div>
         <form v-if="!revealed" class="answer-form" @submit.prevent="reveal()"><label class="sr-only" for="spelling-answer">{{ t('英文拼写') }}</label><input id="spelling-answer" ref="input" v-model="answer" name="recall-input" lang="en" type="text" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="none" :spellcheck="false" :disabled="saving" :placeholder="t('输入完整英文拼写')" aria-describedby="answer-hint" maxlength="200" data-lpignore="true" data-1p-ignore="true" /><p id="answer-hint" class="muted text-xs">{{ t('忽略首尾空格和大小写 · Enter 提交') }}</p><button type="submit" class="btn btn-primary" :disabled="!answer.trim() || (current.card.cardType === 'listening' && !heard)">{{ t('检查拼写') }}<AppIcon name="arrow" :size="18" /></button><button type="button" class="text-link block mx-auto mt-4" :disabled="saving || (current.card.cardType === 'listening' && !heard)" @click="reveal(true)">{{ t('想不起来') }}</button></form>
       </template>
       <p v-if="audioInfo.warning" role="status" class="audio-fallback-note">{{ t(audioInfo.warning) }}</p>
@@ -325,7 +318,7 @@ watch(() => cache.revision, () => { if (current.value) void audio.prepare(pronun
           <template v-else>{{ current.word.lemma }}</template>
         </h2>
         <p v-if="current.card.cardType !== 'recognition' && current.word.phonetic" class="muted">{{ current.word.phonetic }}<small class="block text-xs">{{ phoneticLabel(current.word, t) }}</small></p>
-        <button v-if="current.card.cardType === 'spelling'" class="btn btn-soft" :disabled="playing || preparingAudio" @click="play"><AppIcon name="sound" :size="17" />{{ playing ? t('播放中…') : t('播放发音') }}</button>
+        <button v-if="current.card.cardType === 'spelling'" class="btn btn-soft" :disabled="playing" @click="play"><AppIcon name="sound" :size="17" />{{ playing ? t('播放中…') : t('播放发音') }}</button>
         <template v-if="!awaitingRecognition">
           <SenseContent :key="current.card.id" :word="current.word" />
           <WordFamily :key="current.card.id" :word="current.word" reviewing />

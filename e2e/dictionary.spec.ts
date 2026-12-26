@@ -202,10 +202,9 @@ test('English explanation and example edits survive a pending lookup retry', asy
 })
 
 test('listening prioritizes the saved recording and labels a TTS fallback without leaking the answer', async ({ page }) => {
-  // Exercise ordinary online audio and its TTS fallback deterministically. The
-  // automatic-cache/native-decoder path has separate tests in audio-cache.spec.
-  await page.route('**/api/audio-download?**', route => route.fulfill({ status: 502, json: { error: 'Test cache proxy unavailable' } }))
+  // Exercise ordinary online audio and its TTS fallback deterministically.
   await page.addInitScript(() => {
+    localStorage.setItem('wordforge-preferences-v1', JSON.stringify({ audioLeadInMs: 0 }))
     const recordings: string[] = []
     const speeches: string[] = []
     Reflect.set(window, '__recordings', recordings)

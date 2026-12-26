@@ -1,10 +1,9 @@
 import { expect, test } from './fixtures'
 import type { Page } from '@playwright/test'
-import { lookupBucket } from '../src/adapters/oxford-chinese'
+import { serveDictionary } from './local-dictionary'
 import { lookupFixture } from '../tests/fixtures/dictionary'
 import { mwPronunciation } from '../tests/fixtures/backup'
 import { frequencyDataset, frequencySource } from '../src/domain/word-frequency'
-import { sentenceTranslationVersion } from '../src/domain/sentence-translation'
 
 function lookupFor(lemma: string) {
   const result = structuredClone(lookupFixture)
@@ -23,18 +22,11 @@ async function mockDictionary(page: Page) {
   await page.route('**/api/dictionary?**', route => route.fulfill({ json: lookupFor(new URL(route.request().url()).searchParams.get('word')!) }))
 }
 
-const localVersion = 'a'.repeat(20)
-function localEntries(lemma: string) {
-  const entry = lookupFor(lemma).entries[0]!
-  return { headword: lemma, blocks: [entry.meaningZh, entry.exampleText] }
-}
 async function mockLocalDictionary(page: Page) {
-  await page.route('**/data/oxford-chinese/**', route => {
-    const path = new URL(route.request().url()).pathname
-    if (path.endsWith('/manifest.json')) return route.fulfill({ json: { format: 1, version: localVersion } })
-    if (path.includes('/aliases/')) return route.fulfill({ json: Object.fromEntries(['meditate', 'every', 'dedicate', 'commute'].map((lemma, i) => [lemma, [String(i + 1)]])) })
-    return route.fulfill({ json: Object.fromEntries(['meditate', 'every', 'dedicate', 'commute'].map((lemma, i) => [String(i + 1), localEntries(lemma)])) })
-  })
+  await serveDictionary(page, Object.fromEntries(['meditate', 'every', 'dedicate', 'commute'].map(lemma => {
+    const entry = lookupFor(lemma).entries[0]!
+    return [lemma, [['pos', entry.partOfSpeech], ['dt', entry.definition, entry.meaningZh], ['vi', entry.exampleText]]]
+  })))
 }
 
 const dataset = {
@@ -82,70 +74,26 @@ async function configureDiscovery(page: Page, value: { level?: string; onlyNew?:
   await page.goto('/settings#discover-settings')
   const settings = page.getByRole('region', { name: '发现单词', exact: true })
   await expect(settings).toBeVisible()
-  if (value.level !== undefined) await settings.getByLabel('CEFR 等级', { exact: true }).selectOption(value.level)
+  if (value.level !== undefined) await settings.getByRole('radio', { name: value.level === 'all' ? '全部' : value.level, exact: true }).check()
   if (value.onlyNew !== undefined) await settings.getByRole('checkbox', { name: '只看未收藏', exact: true }).setChecked(value.onlyNew)
   await settings.getByRole('link', { name: '重新抽取', exact: true }).click()
 }
 
-const translations: Record<string, string> = {
-  'I meditate every morning.': '我每天早晨冥想。',
-  'We dedicate time to learning.': '我们把时间投入学习。',
-  'They commute by train.': '他们乘火车通勤。',
-}
-function translated(text: string) { return { text, translation: translations[text], model: 'translation-test', promptVersion: sentenceTranslationVersion } }
-
-test('AI translation flips on demand and survives refresh in the browser cache without creating reviews', async ({ page }, info) => {
-  const calls: string[] = []
-  await page.route('**/api/learning-content', route => {
-    const payload = route.request().postDataJSON()
-    expect(payload.task).toBe('sentence-translation')
-    calls.push(payload.text)
-    return route.fulfill({ json: translated(payload.text) })
-  })
+test('flips to a local definition without sending the sentence for translation', async ({ page }) => {
   await setup(page)
-  expect(calls).toEqual([])
-  // Inspect the painted card during the turn, not only the final translated text.
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.addStyleTag({ content: '.oxford-surface { transition-duration: 2s !important; transition-timing-function: linear !important; }' })
-  const paintedWidth = () => currentCard(page).evaluate(card => {
-    let surface: Element | null = card.querySelector('.oxford-front')
-    while (surface && ['transparent', 'rgba(0, 0, 0, 0)'].includes(getComputedStyle(surface).backgroundColor)) surface = surface.parentElement
-    return surface?.getBoundingClientRect().width ?? 0
-  })
-  const restingWidth = await paintedWidth()
-  await page.getByRole('button', { name: 'AI 翻译', exact: true }).click()
-  await currentContent(page).locator('.oxford-surface').evaluate(surface => {
-    const turn = surface.getAnimations().find(animation => animation instanceof CSSTransition && animation.transitionProperty === 'transform')!
-    turn.pause()
-    turn.currentTime = Number(turn.effect!.getComputedTiming().duration) * .4
-  })
-  expect(await paintedWidth()).toBeLessThan(restingWidth * .6)
-  await currentCard(page).screenshot({ path: info.outputPath('discovery-mid-flip.png') })
-  await currentContent(page).locator('.oxford-surface').evaluate(surface => { for (const animation of surface.getAnimations()) animation.finish() })
-  await page.addStyleTag({ content: '.oxford-surface { transition-duration: .46s !important; }' })
-  await expect(currentCard(page)).toHaveAttribute('data-side', 'translation')
-  await expect(currentContent(page).getByTestId('oxford-translation')).toHaveText(translations['I meditate every morning.']!)
-  await expect(currentCard(page).getByRole('button', { name: '查询单词 meditate', exact: true })).toHaveCount(0)
-  await currentCard(page).screenshot({ path: info.outputPath('discovery-translation.png'), animations: 'disabled' })
+  const calls: string[] = []
+  page.on('request', request => { if (request.url().includes('/api/learning-content')) calls.push(request.url()) })
+  await page.getByRole('button', { name: '查看释义', exact: true }).click()
+  await expect(currentContent(page).getByTestId('oxford-translation')).toHaveText('冥想；沉思')
   await page.getByRole('button', { name: '查看原文', exact: true }).click()
-  await expect(currentCard(page).getByRole('button', { name: '查询单词 meditate', exact: true })).toBeVisible()
-  await currentCard(page).focus()
-  await currentCard(page).press('ArrowLeft')
-  await expect(currentCard(page)).toHaveAttribute('data-side', 'translation')
-  await currentCard(page).press('ArrowRight')
-  await expect(currentCard(page)).toHaveAttribute('data-side', 'english')
-  await page.reload()
-  await page.getByRole('button', { name: 'AI 翻译', exact: true }).click()
-  await expect(currentContent(page).getByTestId('oxford-translation')).toHaveText(translations['I meditate every morning.']!)
-  expect(calls).toEqual(['I meditate every morning.'])
-  expect(await counts(page)).toEqual({ words: 0, cards: 0, events: 0 })
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expect(currentContent(page).getByTestId('oxford-sentence')).toHaveText('I meditate every morning.')
+  expect(calls).toEqual([])
 })
 
 test('horizontal swipes flip both ways without changing words or opening lookup', async ({ page }, info) => {
   await setup(page)
   let calls = 0
-  await page.route('**/api/learning-content', route => { calls++; return route.fulfill({ json: translated(route.request().postDataJSON().text) }) })
+  await page.route('**/api/learning-content', route => { calls++; return route.abort() })
   const card = currentCard(page)
   if (info.project.use.isMobile) {
     const target = currentContent(page).getByTestId('oxford-sentence').locator('.target-word')
@@ -157,7 +105,7 @@ test('horizontal swipes flip both ways without changing words or opening lookup'
     for (let step = 1; step <= 6; step++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + step * 12, y }] })
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await expect(card).toHaveAttribute('data-side', 'translation')
-    await expect(currentContent(page).getByTestId('oxford-translation')).toHaveText(translations['I meditate every morning.']!)
+    await expect(currentContent(page).getByTestId('oxford-translation')).toHaveText('冥想；沉思')
     // Finish the animation before placing the return gesture on the back face.
     await card.screenshot({ path: info.outputPath('discovery-swipe.png'), animations: 'disabled' })
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + 72, y }] })
@@ -167,7 +115,7 @@ test('horizontal swipes flip both ways without changing words or opening lookup'
   } else {
     await card.dispatchEvent('wheel', { deltaX: 100, deltaY: 3 })
     await expect(card).toHaveAttribute('data-side', 'translation')
-    await expect(currentContent(page).getByTestId('oxford-translation')).toHaveText(translations['I meditate every morning.']!)
+    await expect(currentContent(page).getByTestId('oxford-translation')).toHaveText('冥想；沉思')
     await card.dispatchEvent('wheel', { deltaX: 100 })
     await expect(card).toHaveAttribute('data-side', 'translation')
     await page.waitForTimeout(550) // A distinct gesture after the trackpad momentum guard.
@@ -176,7 +124,7 @@ test('horizontal swipes flip both ways without changing words or opening lookup'
   await expect(card).toHaveAttribute('data-side', 'english')
   await expect(card).toHaveAttribute('data-lemma', 'meditate')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect(calls).toBe(1)
+  expect(calls).toBe(0)
   await step(page, 'ArrowDown')
   await expect(card).toHaveAttribute('data-lemma', 'dedicate')
   await expect(card).toHaveAttribute('data-side', 'english')
@@ -283,32 +231,6 @@ test('vertical dragging follows the pointer, returns short gestures and continue
   } finally { await cdp?.detach() }
 })
 
-test('translation errors can be retried and a late response never replaces another card', async ({ page }) => {
-  await setup(page)
-  await page.route('**/api/learning-content', route => route.fulfill({ status: 503, json: { error: 'AI 翻译暂不可用。' } }))
-  await page.getByRole('button', { name: 'AI 翻译', exact: true }).click()
-  await expect(currentCard(page).getByRole('alert')).toHaveText('AI 翻译暂不可用。')
-  let release!: () => void
-  const gate = new Promise<void>(resolve => { release = resolve })
-  let pending = false
-  await page.route('**/api/learning-content', async route => {
-    const text = route.request().postDataJSON().text
-    if (text === 'I meditate every morning.') { pending = true; await gate }
-    await route.fulfill({ json: translated(text) }).catch(() => undefined)
-  })
-  await page.getByRole('button', { name: '重新翻译', exact: true }).click()
-  await expect(currentCard(page).getByRole('status')).toHaveText('正在翻译…')
-  await expect.poll(() => pending).toBe(true)
-  await step(page, 'ArrowDown')
-  await expect(currentCard(page)).toHaveAttribute('data-side', 'english')
-  await page.getByRole('button', { name: 'AI 翻译', exact: true }).click()
-  await expect(currentContent(page).getByTestId('oxford-translation')).toHaveText(translations['We dedicate time to learning.']!)
-  release()
-  await expect(currentCard(page)).toHaveAttribute('data-lemma', 'dedicate')
-  await expect(currentContent(page).getByTestId('oxford-translation')).toHaveText(translations['We dedicate time to learning.']!)
-  expect(await counts(page)).toEqual({ words: 0, cards: 0, events: 0 })
-})
-
 test('random cards support next, previous, keyboard, level filters and mobile swiping without creating reviews', async ({ page }, info) => {
   await setup(page)
   await page.emulateMedia({ reducedMotion: 'no-preference' })
@@ -353,7 +275,7 @@ test('random cards support next, previous, keyboard, level filters and mobile sw
     if (direction > 0) expect(leaving.y).toBeLessThan(main.y)
     else expect(leaving.y + leaving.height).toBeGreaterThan(main.y + main.height)
     expect(await documentSize()).toEqual(restingDocument)
-    await expect(card.getByRole('button', { name: 'AI 翻译', exact: true })).toHaveCount(1)
+    await expect(card.getByRole('button', { name: '查看释义', exact: true })).toHaveCount(1)
     await page.screenshot({ path: info.outputPath(`discovery-slide-${direction > 0 ? 'next' : 'previous'}.png`) })
     await card.locator('.oxford-slide-leaving').evaluate(element => {
       for (const animation of element.getAnimations()) animation.currentTime = Number(animation.effect!.getComputedTiming().duration) * .99
@@ -467,6 +389,7 @@ test('bundled sentences display without lookup and tapping a word opens a read-o
   await lookup.getByRole('button', { name: '收藏', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '添加单词' })
   await expect(dialog.getByLabel('中文核心释义')).toHaveValue('冥想；沉思')
+  expect(calls).toEqual([])
   await dialog.getByRole('button', { name: '添加到词库', exact: true }).click()
   await expect(dialog).not.toBeVisible()
   await expect(currentCard(page).locator('.oxford-front').getByText('已收藏', { exact: true })).toBeVisible()
@@ -513,7 +436,7 @@ test('ignored words stay excluded after changing filters, reshuffling, going bac
   await configureDiscovery(page, { level: 'A1' })
   await expect(page.getByRole('heading', { name: '当前范围没有可抽取的单词', exact: true })).toBeVisible()
   await page.getByRole('link', { name: '调整选词设置', exact: true }).click()
-  await page.getByRole('region', { name: '发现单词', exact: true }).getByLabel('CEFR 等级', { exact: true }).selectOption('all')
+  await page.getByRole('region', { name: '发现单词', exact: true }).getByRole('radio', { name: '全部', exact: true }).check()
   await page.getByRole('link', { name: '重新抽取', exact: true }).click()
   await expect(currentCard(page)).not.toHaveAttribute('data-lemma', 'meditate')
   await configureDiscovery(page)
@@ -598,7 +521,7 @@ test('discovery settings live on the settings page and keep filtering after retu
   await expect(currentCard(page)).toHaveAttribute('data-lemma', 'dedicate')
   await page.goto('/settings#discover-settings')
   const settings = page.getByRole('region', { name: '发现单词', exact: true })
-  await expect(settings.getByLabel('CEFR 等级', { exact: true })).toHaveValue('B2')
+  await expect(settings.getByRole('radio', { name: 'B2', exact: true })).toBeChecked()
   await expect(settings.getByRole('checkbox', { name: '只看未收藏', exact: true })).toBeChecked()
   await settings.getByRole('link', { name: '重新抽取', exact: true }).click()
   await expect(currentCard(page)).toHaveAttribute('data-lemma', 'dedicate')
@@ -681,10 +604,10 @@ test('dismissing a pending lookup prevents late results from replacing a differe
   await setup(page)
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
-  await page.route(`**/aliases/${lookupBucket('every')}.json`, async route => {
+  await page.route('**/api/local-dictionary?**', async route => {
     await gate
-    await route.fulfill({ json: { every: ['2'] } }).catch(() => undefined)
-  })
+    await route.fallback().catch(() => undefined)
+  }, { times: 1 })
   const sentence = currentContent(page).getByTestId('oxford-sentence')
   await sentence.getByRole('button', { name: '查询单词 every', exact: true }).click()
   const lookup = page.getByRole('dialog', { name: '查词', exact: true })
@@ -700,7 +623,7 @@ test('dismissing a pending lookup prevents late results from replacing a differe
 test('long lookup results scroll inside the dialog and keep close and collect reachable', async ({ page }, info) => {
   await setup(page)
   if (info.project.use.isMobile) await page.setViewportSize({ width: 320, height: 568 })
-  await page.route(`**/entries/${lookupBucket('2')}.json`, route => route.fulfill({ json: { '2': { headword: 'every', blocks: Array.from({ length: 100 }, () => '每个') } } }))
+  await serveDictionary(page, { every: Array.from({ length: 100 }, () => ['dt', '每个']) })
   await currentContent(page).getByTestId('oxford-sentence').getByRole('button', { name: '查询单词 every', exact: true }).click()
   const lookup = page.getByRole('dialog', { name: '查词', exact: true })
   await expect(lookup.getByText('每个', { exact: true })).toHaveCount(100)
@@ -716,6 +639,7 @@ test('long lookup results scroll inside the dialog and keep close and collect re
 
 test('collection fetches the complete online result and paired MW choices only after confirmation', async ({ page }) => {
   await setup(page)
+  await serveDictionary(page, { meditate: [['cxs', 'see meditation']] })
   await page.goto('/settings')
   await page.getByLabel('首选音标与录音来源').selectOption('merriam-webster')
   await page.goto('/discover')
@@ -738,7 +662,7 @@ test('collection fetches the complete online result and paired MW choices only a
   await page.route('**/api/pronunciation?**', route => { calls.push('pronunciation'); return route.fulfill({ json: result.pronunciation }) })
   await currentContent(page).getByTestId('oxford-sentence').getByRole('button', { name: '查询单词 meditate', exact: true }).click()
   const lookup = page.getByRole('dialog', { name: '查词', exact: true })
-  await expect(lookup.getByText('冥想；沉思', { exact: true })).toBeVisible()
+  await expect(lookup.locator('.local-reference')).toHaveText('see meditation')
   await lookup.getByRole('button', { name: '收藏', exact: true }).click()
   const editor = page.getByRole('dialog', { name: '添加单词', exact: true })
   await expect(editor.getByLabel('中文核心释义')).toHaveValue('冥想；沉思')
@@ -780,18 +704,18 @@ test('changing the collected spelling performs a new lookup and clears the previ
   await lookup.getByRole('button', { name: '收藏', exact: true }).click()
   const editor = page.getByRole('dialog', { name: '添加单词', exact: true })
   await expect(editor.getByLabel('中文核心释义')).toHaveValue('冥想；沉思')
-  expect(calls).toEqual(['meditate'])
+  expect(calls).toEqual([])
   await editor.getByLabel('英文单词').fill('dedicate')
   await expect(editor.getByLabel('中文核心释义')).toHaveValue('致力')
   await expect(editor.getByLabel('英文例句', { exact: false }).first()).toHaveValue('We dedicate time to learning.')
-  expect(calls).toEqual(['meditate', 'dedicate'])
+  expect(calls).toEqual([])
   await editor.getByRole('button', { name: '关闭', exact: true }).click()
   expect(await counts(page)).toEqual({ words: 0, cards: 0, events: 0 })
 })
 
 test('collection after a local lookup failure still tries the online dictionary and allows retry', async ({ page }) => {
   await setup(page)
-  await page.route('**/data/oxford-chinese/**', route => route.fulfill({ status: 503 }))
+  await page.route('**/api/local-dictionary?**', route => route.fulfill({ status: 503 }))
   let calls = 0
   await page.route('**/api/dictionary?**', route => { calls++; return route.fulfill({ status: 502, json: { error: '本次查词服务暂不可用。' } }) })
   await currentContent(page).getByTestId('oxford-sentence').getByRole('button', { name: '查询单词 meditate', exact: true }).click()
@@ -809,38 +733,6 @@ test('collection after a local lookup failure still tries the online dictionary 
   expect(await counts(page)).toEqual({ words: 0, cards: 0, events: 0 })
 })
 
-test('collection fetches online senses then completes missing Chinese', async ({ page }) => {
-  await setup(page)
-  const result = lookupFor('meditate')
-  result.entries[0]!.meaningZh = ''
-  result.entries[0]!.exampleTranslation = ''
-  delete result.entries[0]!.enrichment.sources.meaningZh
-  delete result.entries[0]!.enrichment.sources.exampleTranslation
-  let dictionaryCalls = 0, generations = 0
-  await page.route('**/api/dictionary?**', route => { dictionaryCalls++; return route.fulfill({ json: result }) })
-  await page.route('**/api/learning-content?capabilities=1', route => route.fulfill({ json: { configured: true, model: 'handoff-test', promptVersion: 'handoff-v1' } }))
-  await page.route('**/api/learning-content', route => {
-    generations++
-    const payload = route.request().postDataJSON()
-    expect(payload.lemma).toBe('meditate')
-    expect(payload.senses[0].definition).toBe(result.entries[0]!.definition)
-    expect(payload.senses[0].exampleText).toBe('I meditate every morning.')
-    return route.fulfill({ json: { senses: payload.senses.map((sense: object) => ({ ...sense, meaningZh: '冥想', exampleTranslation: '我每天早晨冥想。' })), model: 'handoff-test', promptVersion: 'handoff-v1' } })
-  })
-  await currentContent(page).getByTestId('oxford-sentence').getByRole('button', { name: '查询单词 meditate', exact: true }).click()
-  const lookup = page.getByRole('dialog', { name: '查词', exact: true })
-  await expect(lookup.getByText('I meditate every morning.', { exact: true })).toBeVisible()
-  expect(generations).toBe(0)
-  await lookup.getByRole('button', { name: '收藏', exact: true }).click()
-  const editor = page.getByRole('dialog', { name: '添加单词', exact: true })
-  await expect(editor.getByLabel('中文核心释义')).toHaveValue('冥想')
-  await expect(editor.getByLabel(/^例句翻译/)).toHaveValue('我每天早晨冥想。')
-  expect(dictionaryCalls).toBe(1)
-  expect(generations).toBe(1)
-  expect(await counts(page)).toEqual({ words: 0, cards: 0, events: 0 })
-  await editor.getByRole('button', { name: '关闭', exact: true }).click()
-})
-
 test('quick lookup uses system speech even with recording-only preferences and defers all enrichment APIs until collect', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('wordforge-preferences-v1', JSON.stringify({ audioMode: 'recording-only' }))
@@ -856,7 +748,7 @@ test('quick lookup uses system speech even with recording-only preferences and d
     } })
   })
   const apiCalls: string[] = []
-  page.on('request', request => { if (/\/api\/(dictionary|pronunciation|learning-content|audio-download)/.test(request.url())) apiCalls.push(request.url()) })
+  page.on('request', request => { if (/\/api\/(dictionary|pronunciation|learning-content)/.test(request.url())) apiCalls.push(request.url()) })
   await setup(page)
   // App-wide account/settings startup requests are outside the lookup gesture.
   apiCalls.length = 0
@@ -868,50 +760,6 @@ test('quick lookup uses system speech even with recording-only preferences and d
   expect(apiCalls).toEqual([])
   await lookup.getByRole('button', { name: '收藏', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '添加单词' }).getByLabel('中文核心释义')).toHaveValue('冥想；沉思')
-  expect(apiCalls.filter(url => url.includes('/api/dictionary?'))).toHaveLength(1)
+  expect(apiCalls.filter(url => url.includes('/api/dictionary?'))).toHaveLength(0)
   expect(await counts(page)).toEqual({ words: 0, cards: 0, events: 0 })
-})
-
-test('the exported Oxford Chinese shards show real Chinese definitions and both IPA and NOAD', async ({ page }, info) => {
-  await setup(page)
-  await page.unroute('**/data/oxford-chinese/**')
-  const calls: string[] = []
-  await page.route('**/api/dictionary?**', route => { calls.push(route.request().url()); return route.abort() })
-  await currentContent(page).getByTestId('oxford-sentence').getByRole('button', { name: '查询单词 meditate', exact: true }).click()
-  const lookup = page.getByRole('dialog', { name: '查词', exact: true })
-  await expect(lookup.locator('.local-entry')).toContainText('冥想')
-  await expect(lookup.locator('.local-pronunciation')).toHaveText(['NOAD ˈmedəˌtāt', 'IPA ˈmɛdəˌteɪt'])
-  await expect(lookup.locator('.local-pronunciations')).not.toContainText(/AmE|\||meditate/)
-  expect(calls).toEqual([])
-  await lookup.screenshot({ path: info.outputPath('lookup-pronunciations.png') })
-})
-
-for (const sample of [
-  { word: 'works', sentence: 'She works hard to meditate every day.', headwords: ['work'], meaning: '工作' },
-  { word: 'devastated', sentence: 'She was devastated and tried to meditate.', headwords: ['devastate'], meaning: '摧毁' },
-  { word: 'hopping', sentence: 'I meditate after hopping around the garden.', headwords: ['hop', 'hop'], meaning: '单足跳行' },
-  { word: 'went', sentence: 'She went home to meditate.', headwords: ['go', 'went'], meaning: '去' },
-]) test(`system search index resolves ${sample.word} without online lookup or saving`, async ({ page }, info) => {
-  await setup(page)
-  const pack = structuredClone(examplePack)
-  pack.words[0]!.examples[0]!.text = sample.sentence
-  await page.route('**/data/oxford-5000-examples.json', route => route.fulfill({ json: pack }))
-  await page.unroute('**/data/oxford-chinese/**')
-  const calls: string[] = []
-  await page.route('**/api/dictionary?**', route => { calls.push(route.request().url()); return route.abort() })
-  await page.reload()
-  const dictionaryRequests: string[] = []
-  page.on('request', request => { if (request.url().includes('/data/oxford-chinese/')) dictionaryRequests.push(request.url()) })
-  await currentContent(page).getByTestId('oxford-sentence').getByRole('button', { name: `查询单词 ${sample.word}`, exact: true }).click()
-  const lookup = page.getByRole('dialog', { name: '查词', exact: true })
-  await expect(lookup.locator('.lookup-lemma')).toHaveText(sample.word)
-  await expect(lookup.locator('.local-entry h4')).toHaveText(sample.headwords)
-  await expect(lookup.locator('.local-entry').first()).toContainText(sample.meaning)
-  await expect(lookup.getByRole('alert')).toHaveCount(0)
-  // One alias shard for the clicked spelling; no suffix candidate requests.
-  expect(dictionaryRequests.filter(url => url.includes('/aliases/'))).toHaveLength(1)
-  if (sample.headwords.length === 1) expect(dictionaryRequests).toHaveLength(3)
-  expect(calls).toEqual([])
-  expect(await counts(page)).toEqual({ words: 0, cards: 0, events: 0 })
-  await lookup.screenshot({ path: info.outputPath(`lookup-${sample.word}.png`) })
 })

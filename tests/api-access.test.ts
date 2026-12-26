@@ -2,8 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { handleApi } from '../server/api'
 import { onRequest as dictionary } from '../functions/api/dictionary'
 import { onRequest as pronunciation } from '../functions/api/pronunciation'
-import { onRequest as audio } from '../functions/api/audio-download'
-import { onRequest as ai } from '../functions/api/learning-content'
+import { onRequest as localDictionary } from '../functions/api/local-dictionary'
 import { accountFetch } from '../src/adapters/api'
 
 const state = vi.hoisted(() => ({ token: 'header.payload.signature', expired: false }))
@@ -13,7 +12,7 @@ const env = { SUPABASE_URL: 'https://api-access.supabase.co', SUPABASE_PUBLISHAB
 const user = { id: '00000000-0000-4000-8000-000000000001', role: 'authenticated', email: 'owner@example.com', email_confirmed_at: '2026-11-07T00:00:00Z' }
 const paths = [
   ['/api/dictionary?word=meditate', dictionary], ['/api/pronunciation?word=meditate&source=merriam-webster', pronunciation],
-  ['/api/audio-download?capabilities=1', audio], ['/api/learning-content?capabilities=1', ai],
+  ['/api/local-dictionary?file=manifest.json', localDictionary],
 ] as const
 const request = (path: string, token?: string) => new Request(`https://site.test${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
 
@@ -33,22 +32,12 @@ describe('authenticated API entry points', () => {
   })
   it.each([{ ...user, email_confirmed_at: null }, { ...user, is_anonymous: true }])('rejects unverified or anonymous sessions', async value => {
     const fetcher = vi.fn<typeof fetch>(async () => Response.json(value))
-    expect((await handleApi(request('/api/audio-download?capabilities=1', state.token), env, fetcher)).status).toBe(403)
+    expect((await handleApi(request('/api/local-dictionary?file=manifest.json', state.token), env, fetcher)).status).toBe(403)
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
-  it('lets verified accounts view ordinary capabilities without granting AI generation permission', async () => {
-    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ ...user, email: 'other@example.com' }))
-    const response = await handleApi(request('/api/learning-content?capabilities=1', state.token), env, fetcher)
-    expect(response.status).toBe(200)
-    expect(await response.text()).not.toMatch(/private-|owner@example.com/)
-    const generation = await handleApi(new Request('https://site.test/api/learning-content', { method: 'POST', headers: { Authorization: `Bearer ${state.token}` }, body: '{}' }), env, fetcher)
-    expect(generation.status).toBe(403)
-    expect(fetcher).toHaveBeenCalledTimes(2)
-  })
-  it('requires login even when the AI provider has not been configured', async () => {
-    const fetcher = vi.fn()
-    expect((await handleApi(new Request('https://site.test/api/learning-content', { method: 'POST', body: '{}' }), {}, fetcher)).status).toBe(401)
-    expect(fetcher).not.toHaveBeenCalled()
+  it('does not expose a generation endpoint', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json(user))
+    expect((await handleApi(request('/api/learning-content', state.token), env, fetcher)).status).toBe(404)
   })
 })
 describe('browser API authorization', () => {
@@ -61,10 +50,10 @@ describe('browser API authorization', () => {
   })
   it('attaches the current account token while preserving headers and cancellation', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => Response.json({})), controller = new AbortController()
-    await accountFetch('/api/audio-download', { headers: { Accept: 'audio/mpeg' }, signal: controller.signal }, fetcher)
+    await accountFetch('/api/local-dictionary', { headers: { Accept: 'application/gzip' }, signal: controller.signal }, fetcher)
     const init = fetcher.mock.calls[0]![1]!
     expect(new Headers(init.headers).get('Authorization')).toBe(`Bearer ${state.token}`)
-    expect(new Headers(init.headers).get('Accept')).toBe('audio/mpeg')
+    expect(new Headers(init.headers).get('Accept')).toBe('application/gzip')
     expect(init.signal).toBe(controller.signal)
   })
 })

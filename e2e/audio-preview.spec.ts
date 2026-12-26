@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from './fixtures'
 import { lookupFixture } from '../tests/fixtures/dictionary'
-import { audioCredit } from '../tests/fixtures/audio'
-import { mwAudioCredit, mwPronunciation } from '../tests/fixtures/backup'
+import { mwPronunciation } from '../tests/fixtures/backup'
 
 for (const source of ['wiktionary', 'merriam-webster'] as const) {
   test(`${source} first editor preview activates output before loading and plays the delayed response`, async ({ page }) => {
@@ -12,7 +11,6 @@ for (const source of ['wiktionary', 'merriam-webster'] as const) {
       entry.enrichment.pronunciation = mwPronunciation
       entry.phonetic = mwPronunciation.transcription
     }
-    const credit = source === 'wiktionary' ? audioCredit : mwAudioCredit
     const tone = readFileSync(new URL('../tests/fixtures/audio-tone.mp3', import.meta.url))
     let release = () => {}
     const response = new Promise<void>(resolve => { release = resolve })
@@ -53,12 +51,11 @@ for (const source of ['wiktionary', 'merriam-webster'] as const) {
     }, { tone: Array.from(tone) })
     await page.route('**/api/learning-content?capabilities=1', route => route.fulfill({ json: { configured: false } }))
     await page.route('**/api/dictionary?**', route => route.fulfill({ json: fixture }))
-    await page.route('**/api/audio-download?**', async route => {
+    await page.route(entry.enrichment.pronunciation!.recordingUrl!, async route => {
       requests++
-      expect(route.request().headers().authorization).toMatch(/^Bearer /)
+      expect(route.request().headers().authorization).toBeUndefined()
       await response
-      await route.fulfill({ headers: { 'Content-Type': 'audio/mpeg', 'X-WordForge-Audio-Cache': '0',
-        'X-WordForge-Audio-Credit': encodeURIComponent(JSON.stringify(credit)) }, body: tone }).catch(() => undefined)
+      await route.fulfill({ headers: { 'Content-Type': 'audio/mpeg', 'Access-Control-Allow-Origin': '*' }, body: tone }).catch(() => undefined)
     })
     try {
       await page.goto('/words')
@@ -85,8 +82,8 @@ for (const source of ['wiktionary', 'merriam-webster'] as const) {
       expect(requests).toBe(1)
       await preview.click()
       await expect(preview).toBeEnabled()
-      expect(requests).toBe(1)
-      // Both first playback and the cached replay need the same protection.
+      expect(requests).toBe(2) // Playwright routing disables the browser HTTP cache.
+      // Both first playback and replay need the same protection.
       // An ended event alone cannot prove that a short initial consonant survived.
       await expect.poll(async () => page.evaluate(() => {
         const items = Reflect.get(window, '__previewPlayback') as { source: string; pcm?: unknown }[]
@@ -105,7 +102,7 @@ for (const source of ['wiktionary', 'merriam-webster'] as const) {
   })
 }
 
-test('recording buffer persists and applies to first playback, cached replay, and saved audio after changing it', async ({ page }) => {
+test('recording lead-in persists and can be disabled for direct streaming', async ({ page }) => {
   const fixture = structuredClone(lookupFixture)
   fixture.entries[0]!.enrichment.pronunciation = mwPronunciation
   fixture.entries[0]!.phonetic = mwPronunciation.transcription
@@ -113,11 +110,9 @@ test('recording buffer persists and applies to first playback, cached replay, an
   let requests = 0
   await page.route('**/api/learning-content?capabilities=1', route => route.fulfill({ json: { configured: false } }))
   await page.route('**/api/dictionary?**', route => route.fulfill({ json: fixture }))
-  await page.route('**/api/audio-download?**', route => {
-    if (new URL(route.request().url()).searchParams.has('capabilities')) return route.fulfill({ json: { merriamWebster: true } })
+  await page.route(mwPronunciation.recordingUrl!, route => {
     requests++
-    return route.fulfill({ headers: { 'Content-Type': 'audio/mpeg', 'X-WordForge-Audio-Cache': '1',
-      'X-WordForge-Audio-Credit': encodeURIComponent(JSON.stringify(mwAudioCredit)) }, body: tone })
+    return route.fulfill({ headers: { 'Content-Type': 'audio/mpeg', 'Access-Control-Allow-Origin': '*' }, body: tone })
   })
   await page.addInitScript(({ tone }) => {
     const leadIns: number[] = []
@@ -152,10 +147,9 @@ test('recording buffer persists and applies to first playback, cached replay, an
     await expect(preview).toBeEnabled()
   }
   await expect.poll(() => page.evaluate(() => Reflect.get(window, '__recordingLeadIns'))).toEqual([650, 650])
-  expect(requests).toBe(1)
+  expect(requests).toBe(2)
   await dialog.getByRole('button', { name: '添加到词库', exact: true }).click()
   await expect(dialog).not.toBeVisible()
-  // Use client navigation to retain the provider and catch stale prepared URLs.
   await page.getByRole('link', { name: '数据与设置', exact: true }).first().click()
   await buffer.fill('0')
   await buffer.press('Tab')
@@ -165,8 +159,8 @@ test('recording buffer persists and applies to first playback, cached replay, an
   await expect(playback).toBeEnabled()
   await playback.click()
   await expect(playback).toBeEnabled()
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, '__recordingLeadIns'))).toEqual([650, 650, 0])
-  expect(requests).toBe(1)
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, '__recordingLeadIns'))).toEqual([650, 650])
+  expect(requests).toBe(3)
   await expect(page.getByRole('alert')).toHaveCount(0)
   await page.getByRole('link', { name: '数据与设置', exact: true }).first().click()
   await page.reload()

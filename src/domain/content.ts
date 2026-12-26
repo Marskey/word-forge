@@ -35,9 +35,21 @@ export interface WordEnrichment {
   lemma: string
   entryId: string
   sources: Partial<Record<ContentField, SourceCredit>>
+  dictionarySenses?: DictionarySenseRef[]
   pronunciation?: DictionaryPronunciation
   wordForms?: DictionaryWordForm[]
   frequency?: WordFrequency
+}
+
+export type SenseField = Exclude<ContentField, 'phonetic'>
+
+// Stored separately from authored senses, in the user's chosen display order.
+export interface DictionarySenseRef {
+  id: string
+  index: number
+  partOfSpeech: string
+  fields: SenseField[]
+  isPrimary?: boolean
 }
 
 export interface DictionaryWordForm {
@@ -56,6 +68,7 @@ export interface PersonalExample {
 
 export interface WordSense {
   id: string
+  unavailableFields?: SenseField[]
   partOfSpeech: string
   definition: string
   meaningZh: string
@@ -64,19 +77,7 @@ export interface WordSense {
   personalExamples?: PersonalExample[]
   sources: Partial<Record<ContentField, SourceCredit>>
   pronunciation?: DictionaryPronunciation
-  learningPriority?: SenseLearningPriority
-  // A deliberate learner choice takes precedence over AI recommendations.
   isPrimary?: boolean
-}
-
-export const sensePriorityLevels = ['core', 'useful', 'specialized'] as const
-export type SensePriorityLevel = typeof sensePriorityLevels[number]
-export interface SenseLearningPriority {
-  level: SensePriorityLevel
-  definition: string
-  partOfSpeech: string
-  meaningZh?: string
-  source: SourceCredit
 }
 
 export interface LookupEntry {
@@ -93,6 +94,7 @@ export interface LookupEntry {
 
 export interface LookupResult {
   entries: LookupEntry[]
+  local?: boolean
   warnings: string[]
   pronunciation?: PronunciationResult & { source: DictionaryPronunciation['source']; error?: string }
   frequency?: WordFrequency

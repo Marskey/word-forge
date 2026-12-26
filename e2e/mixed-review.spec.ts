@@ -18,7 +18,7 @@ async function addWord(page: Page) {
 async function snapshot(page: Page): Promise<Snapshot> {
   return page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const opening = indexedDB.open('wordforge-v1', 1)
+      const opening = indexedDB.open('wordforge-v1')
       opening.onsuccess = () => resolve(opening.result)
       opening.onerror = () => reject(opening.error)
     })
@@ -44,7 +44,7 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
-test('mixed review hides meaning until recall, saves both grades, and finishes the word for the round', async ({ page, context }) => {
+test('mixed review hides meaning until recall, saves both grades, and finishes the word for the round', async ({ page }) => {
   await addWord(page)
   await page.goto('/')
   await expect(page.locator('.stats-grid .stat-card').first().locator('strong')).toHaveText('2张')
@@ -69,11 +69,6 @@ test('mixed review hides meaning until recall, saves both grades, and finishes t
   await page.getByRole('button', { name: '揭晓释义' }).click()
   await expect(page.getByRole('heading', { name: '冥想；沉思' })).toBeVisible()
   const again = page.getByRole('region', { name: '词义评分' }).getByRole('button', { name: 'Again' })
-  await context.setOffline(true)
-  await again.click()
-  await expect(page.getByRole('alert').filter({ hasText: '需要联网保存' })).toBeVisible()
-  expect(await snapshot(page)).toEqual(halfway)
-  await context.setOffline(false)
   await again.click()
   await expect(page.locator('.review-progress')).toContainText('3 / 3')
   await expect(page.locator('.review-progress')).toContainText('词义识别')

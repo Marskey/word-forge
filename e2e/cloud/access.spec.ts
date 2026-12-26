@@ -51,12 +51,10 @@ test('logout removes private content in every tab and browser back cannot reopen
   expect(await page.evaluate(() => scrollY)).toBe(0)
 })
 
-test('the actual Vite API rejects anonymous requests including capabilities', async ({ request }) => {
-  for (const path of ['/api/dictionary?word=meditate', '/api/pronunciation?word=meditate&source=merriam-webster', '/api/audio-download?capabilities=1', '/api/learning-content?capabilities=1']) {
+test('the actual Vite API rejects anonymous requests', async ({ request }) => {
+  for (const path of ['/api/dictionary?word=meditate', '/api/pronunciation?word=meditate&source=merriam-webster', '/api/local-dictionary?file=manifest.json']) {
     const response = await request.get(path)
     expect(response.status()).toBe(401)
     expect((await response.json()).code).toBe('auth-required')
   }
-  const response = await request.post('/api/learning-content', { data: { lemma: 'meditate', senses: [] } })
-  expect(response.status()).toBe(401)
 })

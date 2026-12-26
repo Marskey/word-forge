@@ -8,16 +8,12 @@ import viteConfig from '../vite.config'
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
 it.each([
-  { method: 'POST', url: '/api/learning-content', code: 'ai-auth-required' },
   { method: 'GET', url: '/api/dictionary?word=guard', code: 'auth-required' },
   { method: 'GET', url: '/api/pronunciation?word=guard&source=merriam-webster', code: 'auth-required' },
-  { method: 'GET', url: '/api/audio-download?capabilities=1', code: 'auth-required' },
-  { method: 'GET', url: '/api/learning-content?capabilities=1', code: 'auth-required' },
+  { method: 'GET', url: '/api/local-dictionary?file=manifest.json', code: 'auth-required' },
 ])('preserves the browser bearer token through Vite $method $url to Supabase verification', async ({ method, url, code }) => {
-  vi.stubEnv('DEEPSEEK_API_KEY', 'test-provider-key')
   vi.stubEnv('SUPABASE_URL', 'https://middleware.supabase.co')
   vi.stubEnv('SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_middleware')
-  vi.stubEnv('AI_ALLOWED_EMAILS', 'owner@example.com')
   const fetcher = vi.fn<typeof fetch>(async () => Response.json({ message: 'Invalid JWT', code: 'bad_jwt' }, { status: 401 }))
   vi.stubGlobal('fetch', fetcher)
   const config = await viteConfig({ command: 'serve', mode: 'test' })

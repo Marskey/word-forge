@@ -1,3 +1,6 @@
+import { readFile, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { join } from 'node:path'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
@@ -5,27 +8,42 @@ import { handleApi, type ApiEnvironment } from './server/api.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { cloudConfig } from './src/domain/cloud-config.ts'
 
+function offlineShell(): Plugin {
+  return {
+    name: 'wordforge-offline',
+    apply: 'build',
+    async writeBundle(options, bundle) {
+      const directory = options.dir ?? 'dist'
+      const worker = await readFile('scripts/offline-worker.js', 'utf8')
+      const files = [...Object.keys(bundle).filter(path => path.startsWith('assets/')), 'index.html', 'favicon.svg',
+        'manifest.webmanifest', 'data/oxford-5000.json', 'data/oxford-5000-examples.json'].sort()
+      const hash = createHash('sha256').update(worker)
+      for (const path of files) hash.update(path).update(await readFile(join(directory, path)))
+      const build = { cacheName: 'wordforge-shell-' + hash.digest('hex').slice(0, 20), files: files.map(path => '/' + path) }
+      await writeFile(join(directory, 'sw.js'), worker.replace('= __APP_BUILD__', '= ' + JSON.stringify(build)))
+    },
+  }
+}
+
 function dictionaryApi(env: ApiEnvironment): Plugin {
   function install(server: { middlewares: { use: (handler: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void } }) {
     server.middlewares.use((req, res, next) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
-      if (!['/api/dictionary', '/api/pronunciation', '/api/audio-download', '/api/learning-content'].includes(url.pathname)) { next(); return }
+      if (!['/api/dictionary', '/api/pronunciation', '/api/local-dictionary'].includes(url.pathname)) { next(); return }
       const controller = new AbortController()
       res.on('close', () => { if (!res.writableEnded) controller.abort() })
       void (async () => {
-        const chunks: Buffer[] = []
-        let size = 0
-        if (req.method === 'POST' && url.pathname === '/api/learning-content') for await (const chunk of req) {
-          const data = Buffer.from(chunk)
-          size += data.byteLength
-          if (size > 32000) return Response.json({ error: '生成请求过大。' }, { status: 413 })
-          chunks.push(data)
-        }
         const request = new Request(url, { method: req.method, signal: controller.signal,
-          headers: { ...(req.method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
-            ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}) },
-          ...(req.method === 'POST' ? { body: Buffer.concat(chunks) } : {}) })
-        return handleApi(request, env)
+          headers: req.headers.authorization ? { Authorization: req.headers.authorization } : {} })
+        return handleApi(request, { ...env, MW_DICTIONARY: {
+          async get(file) {
+            try { return { body: await readFile(`.local-data/merriam-webster/${file}`) } }
+            catch (error) {
+              if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+              throw error
+            }
+          },
+        } })
       })().then(async response => {
         if (res.destroyed) return
         res.statusCode = response.status
@@ -47,10 +65,10 @@ export default defineConfig(({ mode }) => {
   const serverCloud = loadEnv(mode, process.cwd(), 'SUPABASE_')
   cloudConfig(cloud.VITE_SUPABASE_URL, cloud.VITE_SUPABASE_PUBLISHABLE_KEY)
   return {
-    plugins: [vue(), tailwindcss(), dictionaryApi({ ...loadEnv(mode, process.cwd(), 'MERRIAM_WEBSTER_'), ...loadEnv(mode, process.cwd(), 'DEEPSEEK_'),
+    plugins: [vue(), tailwindcss(), offlineShell(), dictionaryApi({ ...loadEnv(mode, process.cwd(), 'MERRIAM_WEBSTER_'),
       SUPABASE_URL: serverCloud.SUPABASE_URL?.trim() || cloud.VITE_SUPABASE_URL,
-      SUPABASE_PUBLISHABLE_KEY: serverCloud.SUPABASE_PUBLISHABLE_KEY?.trim() || cloud.VITE_SUPABASE_PUBLISHABLE_KEY,
-      AI_ALLOWED_EMAILS: loadEnv(mode, process.cwd(), 'AI_').AI_ALLOWED_EMAILS })],
+      SUPABASE_PUBLISHABLE_KEY: serverCloud.SUPABASE_PUBLISHABLE_KEY?.trim() || cloud.VITE_SUPABASE_PUBLISHABLE_KEY })],
+    server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.local-data/**'] } },
     build: { target: 'es2022' },
   }
 })

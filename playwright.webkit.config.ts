@@ -3,7 +3,7 @@ import base from './playwright.config'
 
 export default defineConfig({
   ...base,
-  testMatch: ['**/audio-preview.spec.ts', '**/audio-cache.spec.ts', '**/dialog-scroll.spec.ts', '**/editor-layout.spec.ts'],
+  testMatch: ['**/audio-preview.spec.ts', '**/merriam-webster.spec.ts', '**/dialog-scroll.spec.ts', '**/editor-layout.spec.ts'],
   use: { ...base.use, channel: undefined },
   projects: [
     { name: 'webkit', use: { browserName: 'webkit' } },

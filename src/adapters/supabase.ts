@@ -1,6 +1,16 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { cloudConfig } from '../domain/cloud-config'
 
+export function persistedSession() {
+  const config = cloudConfig(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
+  if (!config) return null
+  try {
+    const value = localStorage.getItem(`wordforge-auth-v1:${new URL(config.url).host}`)
+    const session = value && JSON.parse(value)
+    return session?.access_token && session.refresh_token && session.user?.id ? session : null
+  } catch { return null }
+}
+
 let client: SupabaseClient | null | undefined
 export function getCloudClient(): SupabaseClient | null {
   if (client !== undefined) return client
