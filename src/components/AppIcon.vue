@@ -7,6 +7,7 @@ const paths: Record<string, string> = {
   study: 'm13 2-9 12h7l-1 8 10-13h-7z',
   settings: 'M4 5h16M4 12h16M4 19h16M8 3v4M16 10v4M10 17v4',
   arrow: 'M4 12h16m-6-6 6 6-6 6',
+  chevron: 'm6 9 6 6 6-6',
   plus: 'M12 5v14M5 12h14',
   sound: 'm11 5-6 4H2v6h3l6 4zm4 3a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',
   check: 'm5 12 4 4L19 6',

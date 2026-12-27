@@ -3,7 +3,7 @@ import { t } from '../i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLibrary } from '../stores/library'
-import { modeLabels, stageLabels } from '../domain/models'
+import { cardTypes, modeLabels, stageLabels } from '../domain/models'
 import { formatDate } from '../domain/format'
 import AppIcon from '../components/AppIcon.vue'
 import AudioButton from '../components/AudioButton.vue'
@@ -20,7 +20,10 @@ const store = useLibrary()
 const route = useRoute()
 const router = useRouter()
 const word = computed(() => store.data.words.find(w => w.id === route.params.id))
-const cards = computed(() => store.data.cards.filter(c => c.wordId === word.value?.id))
+const modeIcons = { recognition: 'book', spelling: 'keyboard', listening: 'headphones' }
+const cards = computed(() => store.data.cards.filter(c => c.wordId === word.value?.id)
+  .sort((a, b) => cardTypes.indexOf(a.cardType) - cardTypes.indexOf(b.cardType)))
+const archiveLabel = computed(() => word.value?.archivedAt ? t('恢复到词库') : t('归档，暂停复习'))
 const missingContent = computed(() => {
   const senses = word.value ? sensesFor(word.value) : []
   return [senses.some(sense => !sense.definition.trim()) ? t('英文解释') : '',
@@ -81,8 +84,39 @@ async function remove() {
     <p v-if="sourceError" role="alert" class="error-text">{{ t(sourceError) }}</p>
     <div v-if="missingContent.length" class="lookup-message"><span>{{ t('学习内容待补全：{0}', missingContent.join(t('、'))) }}</span><button class="text-link" @click="editing = true">{{ t('重新查词补全') }}</button></div><SenseContent :key="word.id + word.updatedAt" :word="word" /><div class="flex flex-wrap items-center gap-2"><span v-for="tag in word.tags" :key="tag" class="tag">{{ tag }}</span></div></section>
     <WordFamily :key="word.id" :word="word" class="panel mt-5 p-5" />
-    <section class="card-schedules"><h2>{{ t('复习进度') }}</h2><div class="mode-grid"><article v-for="card in cards" :key="card.id" class="panel schedule-card"><div class="section-title"><h3>{{ t(modeLabels[card.cardType]) }}</h3><span class="tiny-badge">{{ t(stageLabels[card.stage]) }}</span></div><dl><div><dt>{{ t('上次复习') }}</dt><dd>{{ formatDate(card.lastReviewAt) }}</dd></div><div><dt>{{ t('下次复习') }}</dt><dd>{{ word.archivedAt ? t('已暂停') : formatDate(card.dueAt) }}</dd></div><div><dt>{{ t('累计复习') }}</dt><dd>{{ t('{0} 次', card.reviewCount) }}</dd></div></dl></article></div></section>
-    <div v-if="error" class="alert alert-error" role="alert">{{ t(error) }}</div><div class="detail-actions"><button class="btn btn-outline" :disabled="store.saving" @click="archive"><AppIcon name="archive" :size="17" />{{ word.archivedAt ? t('恢复到词库') : t('归档，暂停复习') }}</button><button class="btn btn-danger-ghost" :disabled="store.saving" @click="remove"><AppIcon name="trash" :size="17" />{{ t('永久删除') }}</button></div>
+    <section class="card-schedules" aria-labelledby="progress-title">
+      <h2 id="progress-title">{{ t('复习进度') }}</h2>
+      <article v-for="card in cards" :key="card.id" class="schedule-row">
+        <details>
+          <summary>
+            <h3>
+              <span class="schedule-icon" :class="card.cardType"><AppIcon :name="modeIcons[card.cardType]" :size="18" /></span>
+              <span>
+                {{ t(modeLabels[card.cardType]) }}
+                <span class="schedule-stage">
+                  {{ t(stageLabels[card.stage]) }} ·
+                  <span>{{ card.reviewCount === 1 ? t('1 次') : t('{0} 次', card.reviewCount) }}</span>
+                </span>
+              </span>
+              <AppIcon name="chevron" :size="16" class="schedule-chevron" />
+            </h3>
+          </summary>
+          <dl>
+            <div><dt>{{ t('上次复习') }}</dt><dd>{{ formatDate(card.lastReviewAt) }}</dd></div>
+            <div><dt>{{ t('下次复习') }}</dt><dd>{{ word.archivedAt ? t('已暂停') : formatDate(card.dueAt) }}</dd></div>
+          </dl>
+        </details>
+      </article>
+    </section>
+    <div v-if="error" class="alert alert-error" role="alert">{{ t(error) }}</div>
+    <div class="detail-actions">
+      <button class="btn btn-outline" :aria-label="archiveLabel" :title="archiveLabel" :disabled="store.saving" @click="archive">
+        <AppIcon name="archive" :size="17" />{{ word.archivedAt ? t('恢复') : t('归档') }}
+      </button>
+      <button class="btn detail-delete" :aria-label="t('永久删除')" :title="t('永久删除')" :disabled="store.saving" @click="remove">
+        <AppIcon name="trash" :size="17" />{{ t('删除') }}
+      </button>
+    </div>
     <WordEditor v-if="editing" :word="word" @close="editing = false" @saved="editing = false" />
   </template>
 </template>
