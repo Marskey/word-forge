@@ -9,7 +9,6 @@ import { dictionary } from '../adapters/dictionary'
 import { useLibrary } from '../stores/library'
 import AppIcon from './AppIcon.vue'
 import AudioButton from './AudioButton.vue'
-import ContentCredit from './ContentCredit.vue'
 import PronunciationPicker from './PronunciationPicker.vue'
 import WordForms from './WordForms.vue'
 import HeadwordSuggestions from './HeadwordSuggestions.vue'
@@ -363,7 +362,7 @@ async function save(allowIncomplete = false) {
         <div class="editor-pronunciation" :class="{ 'editor-field-grid': detailsVisible }">
           <PronunciationPicker :lemma="lemma" :current="pronunciation" :revision="phoneticRevision" :result="pronunciationResult" :automatic="!localResult && !word && !manual && !headwords.length && (entries.length > 0 || !!pronunciationResult || !!enrichment?.wordForms?.length)" @source="selectPronunciationSource" @apply="applyPronunciation" @busy="pronunciationLoading = $event" @headword="lookupHeadword" />
           <div v-if="detailsVisible" class="editor-pronunciation-value">
-            <label>{{ t('发音标注') }} <span class="optional">{{ phoneticSourceLabel }}</span><input v-model="phonetic" maxlength="200" :placeholder="t('有可用音标时自动填入')" @input="edited('phonetic')" /><ContentCredit :credit="enrichment?.sources.phonetic" /></label>
+            <label>{{ t('发音标注') }} <span class="optional">{{ phoneticSourceLabel }}</span><input v-model="phonetic" maxlength="200" :placeholder="t('有可用音标时自动填入')" @input="edited('phonetic')" /></label>
             <AudioButton v-if="enrichment" :text="normalizeLemma(lemma)" :pronunciation="pronunciation" :label="t('试听发音')" />
           </div>
         </div>
@@ -378,12 +377,12 @@ async function save(allowIncomplete = false) {
           <section v-if="index === 0" class="editor-sense" aria-labelledby="editor-primary-sense">
             <h3 id="editor-primary-sense">{{ t('词义 1') }}</h3>
             <div class="editor-field-grid">
-              <label>{{ t('简单英文解释') }} <span v-if="!offline" class="required">*</span><textarea v-model="definition" :required="!offline" maxlength="1000" rows="2" :placeholder="t('查词后自动填入当前词义的英文解释')" lang="en" @input="edited('definition')" /><ContentCredit :credit="enrichment?.sources.definition" /></label>
-              <label>{{ t('中文核心释义') }} <span v-if="!offline" class="required">*</span><textarea v-model="meaningZh" :required="!offline" maxlength="500" rows="2" :placeholder="t('自动查询后填入，也可以修改')" @input="edited('meaningZh')" /><ContentCredit :credit="enrichment?.sources.meaningZh" /></label>
+              <label>{{ t('简单英文解释') }} <span v-if="!offline" class="required">*</span><span v-if="enrichment?.sources.definition?.modified" class="optional">{{ t('· 已编辑') }}</span><textarea v-model="definition" :required="!offline" maxlength="1000" rows="2" :placeholder="t('查词后自动填入当前词义的英文解释')" lang="en" @input="edited('definition')" /></label>
+              <label>{{ t('中文核心释义') }} <span v-if="!offline" class="required">*</span><span v-if="enrichment?.sources.meaningZh?.modified" class="optional">{{ t('· 已编辑') }}</span><textarea v-model="meaningZh" :required="!offline" maxlength="500" rows="2" :placeholder="t('自动查询后填入，也可以修改')" @input="edited('meaningZh')" /></label>
             </div>
             <div class="editor-field-grid editor-examples">
-              <label>{{ t('英文例句') }} <span v-if="needsPrimaryExample" class="required">*</span><textarea v-model="exampleText" :required="needsPrimaryExample" maxlength="2000" rows="3" :placeholder="t('查词后自动填入例句')" lang="en" @input="edited('exampleText')" /><ContentCredit :credit="enrichment?.sources.exampleText" /></label>
-              <label>{{ t('例句翻译') }}<textarea v-model="exampleTranslation" maxlength="2000" rows="3" :placeholder="t('有译文时自动填入')" @input="edited('exampleTranslation')" /><ContentCredit :credit="enrichment?.sources.exampleTranslation" /></label>
+              <label>{{ t('英文例句') }} <span v-if="needsPrimaryExample" class="required">*</span><span v-if="enrichment?.sources.exampleText?.modified" class="optional">{{ t('· 已编辑') }}</span><textarea v-model="exampleText" :required="needsPrimaryExample" maxlength="2000" rows="3" :placeholder="t('查词后自动填入例句')" lang="en" @input="edited('exampleText')" /></label>
+              <label>{{ t('例句翻译') }}<span v-if="enrichment?.sources.exampleTranslation?.modified" class="optional">{{ t('· 已编辑') }}</span><textarea v-model="exampleTranslation" maxlength="2000" rows="3" :placeholder="t('有译文时自动填入')" @input="edited('exampleTranslation')" /></label>
             </div>
             <PersonalExamplesEditor v-model="personalExamples" />
           </section>
@@ -391,12 +390,12 @@ async function save(allowIncomplete = false) {
             <div class="sense-heading"><h3>{{ t('词义 {0}', index + 1) }}</h3><button type="button" class="text-link" @click="extraSenses.splice(index - 1, 1)">{{ t('移除此词义') }}</button></div>
             <label class="editor-sense-pos">{{ t('词义 {0} 词性', index + 1) }}<input v-model="sense.partOfSpeech" maxlength="80" lang="en" /></label>
             <div class="editor-field-grid">
-              <label>{{ t('词义 {0} 英文释义', index + 1) }}<textarea v-model="sense.definition" maxlength="1000" rows="2" lang="en" @input="editExtra(sense, 'definition')" /><ContentCredit :credit="sense.sources.definition" /></label>
-              <label>{{ t('词义 {0} 中文释义', index + 1) }}<textarea v-model="sense.meaningZh" maxlength="500" rows="2" @input="editExtra(sense, 'meaningZh')" /><ContentCredit :credit="sense.sources.meaningZh" /></label>
+              <label>{{ t('词义 {0} 英文释义', index + 1) }}<span v-if="sense.sources.definition?.modified" class="optional">{{ t('· 已编辑') }}</span><textarea v-model="sense.definition" maxlength="1000" rows="2" lang="en" @input="editExtra(sense, 'definition')" /></label>
+              <label>{{ t('词义 {0} 中文释义', index + 1) }}<span v-if="sense.sources.meaningZh?.modified" class="optional">{{ t('· 已编辑') }}</span><textarea v-model="sense.meaningZh" maxlength="500" rows="2" @input="editExtra(sense, 'meaningZh')" /></label>
             </div>
             <div class="editor-field-grid editor-examples">
-              <label>{{ t('词义 {0} 英文例句', index + 1) }}<textarea v-model="sense.exampleText" maxlength="2000" rows="3" lang="en" @input="editExtra(sense, 'exampleText')" /><ContentCredit :credit="sense.sources.exampleText" /></label>
-              <label>{{ t('词义 {0} 例句翻译', index + 1) }}<textarea v-model="sense.exampleTranslation" maxlength="2000" rows="3" @input="editExtra(sense, 'exampleTranslation')" /><ContentCredit :credit="sense.sources.exampleTranslation" /></label>
+              <label>{{ t('词义 {0} 英文例句', index + 1) }}<span v-if="sense.sources.exampleText?.modified" class="optional">{{ t('· 已编辑') }}</span><textarea v-model="sense.exampleText" maxlength="2000" rows="3" lang="en" @input="editExtra(sense, 'exampleText')" /></label>
+              <label>{{ t('词义 {0} 例句翻译', index + 1) }}<span v-if="sense.sources.exampleTranslation?.modified" class="optional">{{ t('· 已编辑') }}</span><textarea v-model="sense.exampleTranslation" maxlength="2000" rows="3" @input="editExtra(sense, 'exampleTranslation')" /></label>
             </div>
             <PersonalExamplesEditor v-model="sense.personalExamples" />
           </section>

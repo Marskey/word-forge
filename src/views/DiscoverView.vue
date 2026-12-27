@@ -387,7 +387,6 @@ onBeforeUnmount(() => { alive = false; resetGesture(); resetTranslation(); windo
               </template>
               <template v-else-if="translation">
                 <p class="oxford-translation" data-testid="oxford-translation" lang="zh-CN">{{ translation }}</p>
-                <span v-if="!example?.translation" class="oxford-translation-credit" lang="en">{{ current.lemma }}</span>
               </template>
             </div>
           </div>
@@ -425,7 +424,7 @@ onBeforeUnmount(() => { alive = false; resetGesture(); resetTranslation(); windo
 .oxford-back { background: #f4fbf8; transform: rotateY(180deg); }
 .oxford-face[aria-hidden="true"] { pointer-events: none; }
 .oxford-translation { width: 100%; font-size: 32px; line-height: 1.85; text-align: left; overflow-wrap: anywhere; }
-.oxford-translation-status, .oxford-translation-credit { color: var(--muted); font-size: 14px; }
+.oxford-translation-status { color: var(--muted); font-size: 14px; }
 .oxford-translation-error { color: #9b4c3d; line-height: 1.7; }
 .oxford-sentence { width: 100%; font-family: var(--serif); font-size: 40px; font-weight: 400; line-height: 1.7; text-align: left; overflow-wrap: anywhere; }
 .sentence-word { display: inline; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; text-align: inherit; cursor: pointer; }

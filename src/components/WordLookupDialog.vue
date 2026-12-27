@@ -110,7 +110,6 @@ onBeforeUnmount(() => { alive = false; controller?.abort(); audio.stop(); close(
             </component>
           </template>
         </article>
-        <p v-if="entries.length" class="muted text-xs">Merriam-Webster</p>
       </template>
     </div>
     <footer class="editor-footer"><RouterLink v-if="existing" :to="`/words/${existing.id}`" class="btn btn-primary" @click="emit('close')">{{ t('查看已收藏') }}</RouterLink><button v-else type="button" class="btn btn-primary" :disabled="busy" @click="collect"><AppIcon name="plus" :size="18" />{{ t('收藏') }}</button></footer>

@@ -8,7 +8,6 @@ import { useLibraryNavigation } from '../stores/library-navigation'
 import AppIcon from '../components/AppIcon.vue'
 import { WordEditor } from '../components/deferred-dialogs'
 import { hasExample, primarySenseFor, sensesFor } from '../domain/senses'
-import { phoneticLabel } from '../domain/content'
 
 const store = useLibrary()
 const navigation = useLibraryNavigation()
@@ -79,7 +78,7 @@ function onAdded() { adding.value = false; void changePage(1) }
         <div class="word-row-main">
           <span class="word-initial" aria-hidden="true">{{ word.lemma.charAt(0) }}</span>
           <div>
-            <h3 lang="en">{{ word.lemma }}<span v-if="word.phonetic" class="phonetic" :title="phoneticLabel(word, t)">{{ word.phonetic }}<small v-if="word.enrichment?.sources.phonetic?.name === 'DeepSeek AI 生成'"> {{ t('· AI 参考') }}</small></span></h3>
+            <h3 lang="en">{{ word.lemma }}<span v-if="word.phonetic" class="phonetic">{{ word.phonetic }}</span></h3>
             <p>{{ primarySenseFor(word).meaningZh || t('中文释义待补全') }}
               <span v-if="sensesFor(word).some(sense => !sense.definition.trim() || !hasExample(sense))" class="tiny-badge ml-2">{{ t('待补全') }}</span>
             </p>
