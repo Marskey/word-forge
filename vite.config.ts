@@ -19,7 +19,8 @@ function offlineShell(): Plugin {
         'manifest.webmanifest', 'data/oxford-5000.json', 'data/oxford-5000-examples.json'].sort()
       const hash = createHash('sha256').update(worker)
       for (const path of files) hash.update(path).update(await readFile(join(directory, path)))
-      const build = { cacheName: 'wordforge-shell-' + hash.digest('hex').slice(0, 20), files: files.map(path => '/' + path) }
+      const cacheFiles = files.map(path => path === 'index.html' ? '/' : '/' + path)
+      const build = { cacheName: 'wordforge-shell-' + hash.digest('hex').slice(0, 20), files: cacheFiles }
       await writeFile(join(directory, 'sw.js'), worker.replace('= __APP_BUILD__', '= ' + JSON.stringify(build)))
     },
   }

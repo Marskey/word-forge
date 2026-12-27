@@ -54,7 +54,7 @@ test('restart, add a word and review offline, then sync once', async ({ page, co
     const requests = await Promise.all(keys.map(async k => (await caches.open(k)).keys()))
     return requests.flat().map(req => new URL(req.url).pathname)
   })
-  expect(cached).toContain('/index.html')
+  expect(cached).toContain('/')
   expect(cached.some(path => /^\/(api|rest|auth)\//.test(path))).toBe(false)
 })
 

@@ -22,7 +22,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url)
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return
   const path = request.mode === 'navigate' && /^\/(?:words(?:\/[^/]+)?|study|discover|settings|account)?\/?$/.test(url.pathname)
-    ? '/index.html' : url.pathname
+    ? '/' : url.pathname
   if (!paths.has(path)) return
   event.respondWith(caches.open(cacheName).then(async cache => (await cache.match(path)) ?? fetch(request)))
 })
