@@ -130,6 +130,8 @@ async function advance() {
       await prepare()
     } else {
       audio.stop()
+      await nextTick()
+      window.scrollTo({ left: 0, top: 0 })
       if (nextStepAt.value) {
         const delay = Math.min(2147483647, Math.max(1, Date.parse(nextStepAt.value) - Date.now()))
         wakeTimer = setTimeout(() => { void advance().catch(showError) }, delay)

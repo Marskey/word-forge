@@ -57,3 +57,18 @@ for (const submit of ['enter', 'button'] as const) test(`a long review answer su
   await page.getByRole('button', { name: /Good/ }).click()
   await expect(page.getByText('已保存 1 次复习')).toBeVisible()
 })
+
+test('the completed review result returns to the top after the final rating', async ({ page }) => {
+  await seedLongWord(page)
+  await page.goto('/study?mode=spelling')
+  await page.getByRole('button', { name: '开始练习' }).click()
+  const input = page.getByLabel('英文拼写', { exact: true })
+  await input.fill('adverb')
+  await input.press('Enter')
+  await expect(page.getByRole('button', { name: /Good/ })).toBeVisible()
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0)
+  await page.getByRole('button', { name: /Good/ }).click()
+  await expect(page.getByRole('heading', { name: '本轮已完成', exact: true })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0)
+})
