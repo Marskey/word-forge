@@ -40,7 +40,7 @@ function update(value: Partial<DiscoveryPreferences>) {
   grid-template-columns: repeat(6, minmax(0, 1fr));
   margin-block: 14px 6px;
   padding-inline: 4px;
-  background: #f1f4ee;
+  background: #e7efec;
   border-radius: 8px;
 }
 .level-picker label { position: relative; padding: 4px 0; }
@@ -65,10 +65,10 @@ function update(value: Partial<DiscoveryPreferences>) {
   font-weight: 550;
 }
 @media (hover: hover) {
-  .level-picker label:hover span { background: #e3eadf; }
+  .level-picker label:hover span { background: #dae9e4; }
 }
-.level-picker input:checked + span { background: #2b493a; color: #fff; }
-.level-picker input:focus-visible + span { outline: 2px solid #709061; outline-offset: 2px; }
+.level-picker input:checked + span { background: var(--accent); color: #fff; }
+.level-picker input:focus-visible + span { outline: 2px solid #389882; outline-offset: 2px; }
 @media (forced-colors: active) {
   .level-picker input:checked + span { outline: 2px solid Highlight; }
 }

@@ -89,7 +89,7 @@ function closed() { opened.value = false; trigger.value?.focus({ preventScroll: 
 </template>
 
 <style scoped>
-.pronunciation-help-trigger { flex-shrink: 0; width: 28px; height: 32px; color: #839478; }
+.pronunciation-help-trigger { flex-shrink: 0; width: 28px; height: 32px; color: var(--muted); }
 .pronunciation-help-dialog { width: min(760px, calc(100vw - 30px)); }
 .pronunciation-help-layout { display: grid; grid-template-rows: auto minmax(0, 1fr); max-height: calc(var(--dialog-max-height) - 2px); min-width: 0; }
 .pronunciation-help-content { min-height: 0; padding: 24px; display: flex; flex-direction: column; gap: 16px; font-size: 14px; line-height: 1.8; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
@@ -100,8 +100,8 @@ section p + p { margin-top: 8px; }
 .pronunciation-help-table { overflow-x: auto; margin-bottom: 12px; }
 table { width: 100%; border-collapse: collapse; text-align: left; }
 caption { text-align: left; font-size: 12px; color: #647268; margin-bottom: 8px; }
-th, td { padding: 8px 10px; border-bottom: 1px solid #e4eadf; }
-th { background: #f3f6ed; font-size: 12px; white-space: nowrap; }
+th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+th { background: #edf5f1; font-size: 12px; white-space: nowrap; }
 .guide-symbol { font-family: 'Arial', 'Helvetica Neue', sans-serif; font-size: 17px; }
 td.guide-symbol { white-space: nowrap; }
 ul { padding-left: 22px; list-style: disc; }

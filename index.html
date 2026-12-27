@@ -3,22 +3,22 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#263e35" />
+    <meta name="theme-color" content="#106956" />
     <meta name="description" content="WordForge · 把见过的单词，变成自己的词汇。独立训练词义、拼写和听写。" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>WordForge · 单词锻造所</title>
     <style>
-      .auth-shell { box-sizing: border-box; max-width: 560px; margin: 0 auto; padding: 64px 24px; }
-      .auth-brand { font-size: 24px; font-weight: 650; color: #2b493a; margin-bottom: 48px; }
+      body { margin: 0; background: #f7f9f8; }
+      .startup { display: grid; justify-items: center; align-content: center; min-height: 100svh; gap: 16px; color: #45635a; font: 14px system-ui, sans-serif; }
     </style>
   </head>
   <body>
     <div id="app">
-      <div class="auth-shell">
-        <div class="auth-brand">WordForge</div>
-        <main role="status" aria-busy="true">正在打开 WordForge…</main>
-      </div>
+      <main class="startup" role="status" aria-busy="true">
+        <img src="/favicon.svg" height="44" width="44" alt="" />
+        正在打开 WordForge…
+      </main>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

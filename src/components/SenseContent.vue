@@ -12,8 +12,10 @@ import ExampleSentence from './ExampleSentence.vue'
 
 const props = defineProps<{ word: Word }>()
 const senses = computed(() => sensesFor(props.word))
-function distinctPronunciation(sense: ReturnType<typeof sensesFor>[number]): boolean {
+function distinctPronunciation(sense: ReturnType<typeof sensesFor>[number], index: number): boolean {
   const primary = pronunciationFor(props.word)
+  // The dictionary may restore the original IPA for the first sense after a recording switch.
+  if (index === 0 && primary?.recordingUrl && !sense.pronunciation?.recordingUrl && primary.source !== sense.pronunciation?.source) return false
   return Boolean(sense.pronunciation && (['source', 'transcription', 'dialect', 'recordingUrl'] as const).some(field => sense.pronunciation?.[field] !== primary?.[field]))
 }
 </script>
@@ -25,7 +27,7 @@ function distinctPronunciation(sense: ReturnType<typeof sensesFor>[number]): boo
       <div v-if="sense.meaningZh" class="detail-meaning"><span class="field-caption">{{ t('中文释义') }}</span><h3>{{ sense.meaningZh }}</h3><ContentCredit :credit="sense.sources.meaningZh" /></div>
       <div v-if="sense.definition" class="detail-block"><p lang="en"><ExampleSentence :text="sense.definition" /></p><ContentCredit :credit="sense.sources.definition" /></div>
       <SenseExample v-for="example in examplesFor(sense)" :key="example.id" :text="example.text" :translation="example.translation" :source="example.source" :translation-source="example.translationSource" />
-      <div v-if="sense.pronunciation && distinctPronunciation(sense)" class="sense-pronunciation"><span>{{ sense.pronunciation.transcription }}</span><AudioButton :text="word.lemma" :pronunciation="sense.pronunciation" :label="t('播放此词义发音')" /></div>
+      <div v-if="sense.pronunciation && distinctPronunciation(sense, index)" class="sense-pronunciation"><span>{{ sense.pronunciation.transcription }}</span><AudioButton :text="word.lemma" :pronunciation="sense.pronunciation" :label="t('播放此词义发音')" /></div>
     </section>
   </SenseGroups>
 </template>

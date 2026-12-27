@@ -80,19 +80,15 @@ function updateAudioLeadIn(event: Event) {
 </template>
 
 <style>
-.settings-page { max-width: 1100px; margin-inline: auto; container-type: inline-size; }
-.settings-page .page-heading { margin-bottom: 20px; }
-.settings-page h1 { letter-spacing: 0; font-size: 27px; }
-.settings-sheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: #fff; border: 1px solid #e1e6dc; border-radius: 8px; }
-.settings-group { container-type: inline-size; padding: 20px 26px; min-width: 0; scroll-margin-top: 88px; }
-.settings-group:nth-child(even) { border-left: 1px solid #e6e9e0; }
-.settings-group:nth-child(n + 3) { border-top: 1px solid #e6e9e0; }
-.settings-group > :first-child { margin-bottom: 8px; }
-.settings-group h2 { display: flex; align-items: center; gap: 10px; font-size: 16px; }
-.settings-group h2 svg { box-sizing: content-box; padding: 7px; color: #47654d; background: #edf3e8; border-radius: 8px; }
-.cloud-group h2 svg, .audio-group h2 svg { color: #3e6875; background: #eaf2f5; }
-.discover-group h2 svg, .transfer-group h2 svg { color: #94653d; background: #f8efe1; }
-.settings-page .settings-hint { font-size: 12px; line-height: 1.6; color: #68786b; margin-top: 4px; }
+.settings-page { max-width: var(--width); margin-inline: auto; container-type: inline-size; }
+.settings-sheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 64px; }
+.settings-group { container-type: inline-size; padding-block: 24px 28px; min-width: 0; scroll-margin-top: 36px; border-top: 1px solid var(--border); }
+.settings-group > :first-child { margin-bottom: 14px; }
+.settings-group h2 { display: flex; align-items: center; gap: 10px; font-size: 17px; }
+.settings-group h2 svg { box-sizing: content-box; padding: 7px; color: var(--accent); background: var(--tint); border-radius: 8px; }
+.cloud-group h2 svg, .audio-group h2 svg { color: #4e6292; background: #e7edfc; }
+.discover-group h2 svg, .transfer-group h2 svg { color: #95511e; background: #fcedde; }
+.settings-page .settings-hint { font-size: 13px; line-height: 1.65; color: var(--muted); margin-top: 4px; }
 .settings-page > .settings-hint { margin: 16px 0; }
 .settings-group .success-text, .settings-group .error-text { margin-top: 8px; font-size: 13px; }
 .settings-sheet .btn { font-size: 13px; min-height: 38px; padding: 8px 14px; gap: 7px; }
@@ -100,34 +96,32 @@ function updateAudioLeadIn(event: Event) {
 .setting-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .settings-group > .setting-actions { margin-top: 6px; }
 .settings-sheet :is(.setting-row, .language-select) { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 6px 0; }
-.settings-sheet .setting-row, .settings-sheet label { color: #394f41; font-size: 14px; font-weight: 450; }
-.settings-sheet select, .settings-sheet input[type="number"] { width: 136px; flex-shrink: 0; max-width: 100%; min-width: 0; margin: 0; padding: 7px 10px; min-height: 38px; font-size: 14px; font-weight: 400; border-radius: 7px; }
+.settings-sheet .setting-row, .settings-sheet label { color: var(--ink); font-size: 14px; font-weight: 450; }
+.settings-sheet select, .settings-sheet input[type="number"] { width: 136px; flex-shrink: 0; max-width: 100%; min-width: 0; margin: 0; padding: 7px 10px; min-height: 38px; font-size: 14px; font-weight: 400; border-radius: 8px; }
 .settings-sheet select { cursor: pointer; }
 .settings-sheet .language-select select { width: 136px; }
 .dictionary-status span + span { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.settings-sheet .source-row select { width: 240px; }
+.settings-sheet .source-row select { width: min(264px, 64%); }
 .settings-sheet input[type="number"] { width: 92px; }
 .settings-sheet .setting-row:has(.setting-switch) { cursor: pointer; }
-.setting-switch { appearance: none; position: relative; flex: 0 0 42px; width: 42px; height: 24px; margin: 0; padding: 0; border-radius: 16px; background: #ced6cc; cursor: pointer; }
-.setting-switch::after { content: ''; position: absolute; width: 18px; height: 18px; top: 3px; left: 3px; border-radius: 50%; background: white; box-shadow: 0 1px 3px #263e3530; }
-.setting-switch:checked { background: #4d744e; }
+.setting-switch { appearance: none; position: relative; flex: 0 0 42px; width: 42px; height: 24px; margin: 0; padding: 0; border-radius: 16px; background: #a6b7b3; cursor: pointer; }
+.setting-switch::after { content: ''; position: absolute; width: 18px; height: 18px; top: 3px; left: 3px; border-radius: 50%; background: white; box-shadow: 0 1px 3px #263e3530; transition: transform .16s; }
+.setting-switch:checked { background: var(--accent); }
 .setting-switch:checked::after { transform: translateX(18px); }
-.setting-switch:focus-visible { outline: 3px solid #94af6d; outline-offset: 3px; }
+.setting-switch:focus-visible { outline: 3px solid #389882; outline-offset: 3px; }
 .settings-sheet .audio-preview { flex-wrap: wrap; gap: 8px; }
 .audio-preview label { margin-right: auto; }
 .settings-sheet .audio-preview select { width: 124px; }
 .audio-preview .audio-control { display: contents; }
 .audio-preview .audio-source-label { display: none; }
 .audio-preview p { flex-basis: 100%; }
-.settings-sheet .data-summary { font-size: 13px; color: #68786b; gap: 18px; }
+.settings-sheet .data-summary { font-size: 13px; color: var(--muted); gap: 18px; }
 .settings-sheet .data-summary strong { font-size: 18px; }
 @container (max-width: 819px) {
   .settings-sheet { grid-template-columns: minmax(0, 1fr); }
-  .settings-group { padding: 16px 20px; }
-  .settings-group:nth-child(even) { border-left: 0; border-top: 1px solid #e6e9e0; }
-  .settings-page h1 { font-size: 24px; }
+  .settings-group { padding-block: 20px; }
 }
-@container (max-width: 410px) {
+@container (max-width: 450px) {
   .settings-sheet .source-row { flex-direction: column; align-items: stretch; gap: 6px; }
   .settings-sheet .source-row select { width: 100%; }
   .audio-preview .audio-control .btn { flex-basis: 100%; }
@@ -140,7 +134,7 @@ function updateAudioLeadIn(event: Event) {
   .settings-sheet .btn, .settings-sheet .text-link { min-height: 44px; }
   .settings-sheet select, .settings-sheet input[type="number"] { font-size: 16px; min-height: 44px; }
   .settings-sheet .btn { padding-inline: 11px; }
-  .settings-group { padding: 16px; }
+  .settings-group { padding: 18px 0; }
   .settings-sheet .setting-actions { gap: 8px; }
 }
 </style>

@@ -75,48 +75,77 @@ async function remove() {
 
 <template>
   <RouterLink to="/words" class="text-link back-link"><AppIcon name="back" :size="17" />{{ t('返回词库') }}</RouterLink>
-  <div v-if="!word" class="empty-state panel"><h1>{{ t('这个单词已不在词库中') }}</h1><RouterLink to="/words" class="btn btn-primary">{{ t('返回词库') }}</RouterLink></div>
-  <template v-else><section class="panel detail-panel"><div class="detail-word-top"><div><span v-if="word.archivedAt" class="tiny-badge">{{ t('已归档') }}</span><h1 lang="en">{{ word.lemma }}</h1><p v-if="word.phonetic" class="detail-phonetic">{{ word.phonetic }}<small class="block mt-2 text-xs">{{ word.enrichment?.sources.phonetic ? phoneticLabel(word, t) : t('手动标注') }}</small></p></div><button class="btn btn-outline" @click="editing = true"><AppIcon name="edit" :size="17" />{{ t('编辑单词') }}</button></div><AudioButton :text="word.lemma" :pronunciation="pronunciationFor(word)" />
-    <WordFrequency :lemma="word.lemma" :enrichment="word.enrichment" />
-    <div v-if="pronunciationFor(word)?.source !== 'merriam-webster'" class="my-3">
-      <button class="btn btn-outline" :disabled="switchingSource || store.saving" @click="switchToMw">{{ switchingSource ? t('正在查询 MW 配套读音…') : t('换用 MW 音标与真人录音') }}</button>
+  <div v-if="!word" class="empty-state">
+    <h1>{{ t('这个单词已不在词库中') }}</h1>
+    <RouterLink to="/words" class="btn btn-primary">{{ t('返回词库') }}</RouterLink>
+  </div>
+  <div v-else class="word-detail">
+    <div class="word-content">
+      <section class="detail-panel">
+        <div class="detail-word-top">
+          <div>
+            <span v-if="word.archivedAt" class="tiny-badge">{{ t('已归档') }}</span>
+            <h1 lang="en">{{ word.lemma }}</h1>
+            <p v-if="word.phonetic" class="detail-phonetic">{{ word.phonetic }}
+              <small class="block mt-2 text-xs">{{ word.enrichment?.sources.phonetic ? phoneticLabel(word, t) : t('手动标注') }}</small>
+            </p>
+          </div>
+          <button class="btn btn-outline" @click="editing = true"><AppIcon name="edit" :size="17" />{{ t('编辑单词') }}</button>
+        </div>
+        <AudioButton :text="word.lemma" :pronunciation="pronunciationFor(word)" />
+        <WordFrequency :lemma="word.lemma" :enrichment="word.enrichment" />
+        <div v-if="pronunciationFor(word)?.source !== 'merriam-webster'" class="my-3">
+          <button class="btn btn-outline" :disabled="switchingSource || store.saving" @click="switchToMw">
+            {{ switchingSource ? t('正在查询 MW 配套读音…') : t('换用 MW 音标与真人录音') }}
+          </button>
+        </div>
+        <p v-if="sourceError" role="alert" class="error-text">{{ t(sourceError) }}</p>
+        <div v-if="missingContent.length" class="lookup-message">
+          <span>{{ t('学习内容待补全：{0}', missingContent.join(t('、'))) }}</span>
+          <button class="text-link" @click="editing = true">{{ t('重新查词补全') }}</button>
+        </div>
+        <SenseContent :key="word.id + word.updatedAt" :word="word" />
+        <div class="flex flex-wrap items-center gap-2">
+          <span v-for="tag in word.tags" :key="tag" class="tag">{{ tag }}</span>
+        </div>
+      </section>
+      <WordFamily :key="word.id" :word="word" class="detail-family" />
     </div>
-    <p v-if="sourceError" role="alert" class="error-text">{{ t(sourceError) }}</p>
-    <div v-if="missingContent.length" class="lookup-message"><span>{{ t('学习内容待补全：{0}', missingContent.join(t('、'))) }}</span><button class="text-link" @click="editing = true">{{ t('重新查词补全') }}</button></div><SenseContent :key="word.id + word.updatedAt" :word="word" /><div class="flex flex-wrap items-center gap-2"><span v-for="tag in word.tags" :key="tag" class="tag">{{ tag }}</span></div></section>
-    <WordFamily :key="word.id" :word="word" class="panel mt-5 p-5" />
-    <section class="card-schedules" aria-labelledby="progress-title">
-      <h2 id="progress-title">{{ t('复习进度') }}</h2>
-      <article v-for="card in cards" :key="card.id" class="schedule-row">
-        <details>
-          <summary>
-            <h3>
-              <span class="schedule-icon" :class="card.cardType"><AppIcon :name="modeIcons[card.cardType]" :size="18" /></span>
-              <span>
-                {{ t(modeLabels[card.cardType]) }}
-                <span class="schedule-stage">
-                  {{ t(stageLabels[card.stage]) }} ·
-                  <span>{{ card.reviewCount === 1 ? t('1 次') : t('{0} 次', card.reviewCount) }}</span>
+    <aside class="detail-aside">
+      <section class="card-schedules" aria-labelledby="progress-title">
+        <h2 id="progress-title">{{ t('复习进度') }}</h2>
+        <article v-for="card in cards" :key="card.id" class="schedule-row">
+          <details>
+            <summary>
+              <h3>
+                <span class="schedule-icon" :class="card.cardType"><AppIcon :name="modeIcons[card.cardType]" :size="18" /></span>
+                <span>
+                  {{ t(modeLabels[card.cardType]) }}
+                  <span class="schedule-stage">
+                    {{ t(stageLabels[card.stage]) }} ·
+                    <span>{{ card.reviewCount === 1 ? t('1 次') : t('{0} 次', card.reviewCount) }}</span>
+                  </span>
                 </span>
-              </span>
-              <AppIcon name="chevron" :size="16" class="schedule-chevron" />
-            </h3>
-          </summary>
-          <dl>
-            <div><dt>{{ t('上次复习') }}</dt><dd>{{ formatDate(card.lastReviewAt) }}</dd></div>
-            <div><dt>{{ t('下次复习') }}</dt><dd>{{ word.archivedAt ? t('已暂停') : formatDate(card.dueAt) }}</dd></div>
-          </dl>
-        </details>
-      </article>
-    </section>
-    <div v-if="error" class="alert alert-error" role="alert">{{ t(error) }}</div>
-    <div class="detail-actions">
-      <button class="btn btn-outline" :aria-label="archiveLabel" :title="archiveLabel" :disabled="store.saving" @click="archive">
-        <AppIcon name="archive" :size="17" />{{ word.archivedAt ? t('恢复') : t('归档') }}
-      </button>
-      <button class="btn detail-delete" :aria-label="t('永久删除')" :title="t('永久删除')" :disabled="store.saving" @click="remove">
-        <AppIcon name="trash" :size="17" />{{ t('删除') }}
-      </button>
-    </div>
+                <AppIcon name="chevron" :size="16" class="schedule-chevron" />
+              </h3>
+            </summary>
+            <dl>
+              <div><dt>{{ t('上次复习') }}</dt><dd>{{ formatDate(card.lastReviewAt) }}</dd></div>
+              <div><dt>{{ t('下次复习') }}</dt><dd>{{ word.archivedAt ? t('已暂停') : formatDate(card.dueAt) }}</dd></div>
+            </dl>
+          </details>
+        </article>
+      </section>
+      <div v-if="error" class="alert alert-error" role="alert">{{ t(error) }}</div>
+      <div class="detail-actions">
+        <button class="btn btn-outline" :aria-label="archiveLabel" :title="archiveLabel" :disabled="store.saving" @click="archive">
+          <AppIcon name="archive" :size="17" />{{ word.archivedAt ? t('恢复') : t('归档') }}
+        </button>
+        <button class="btn detail-delete" :aria-label="t('永久删除')" :title="t('永久删除')" :disabled="store.saving" @click="remove">
+          <AppIcon name="trash" :size="17" />{{ t('删除') }}
+        </button>
+      </div>
+    </aside>
     <WordEditor v-if="editing" :word="word" @close="editing = false" @saved="editing = false" />
-  </template>
+  </div>
 </template>

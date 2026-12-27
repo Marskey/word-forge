@@ -270,30 +270,40 @@ watch(() => store.now, () => {
 </script>
 
 <template>
-  <div class="page-heading"><h1>{{ t('专注复习') }}</h1></div>
+  <div class="page-heading study-heading"><h1>{{ t('专注复习') }}</h1></div>
   <div v-if="error" class="alert alert-error" role="alert">{{ t(error) }}<button v-if="started" class="btn btn-soft" @click="end">{{ t('返回选择，重新加载') }}</button></div>
   <section v-if="starting" class="panel loading-state" role="status" :aria-label="t('正在准备复习')">{{ t('正在准备复习…') }}</section>
-  <section v-else-if="!started" class="panel study-setup">
-    <span class="setup-symbol"><AppIcon name="target" :size="34" /></span><h2>{{ t('选择训练') }}</h2>
-    <div class="study-options"><button v-for="mode in (['all', ...cardTypes] as const)" :key="mode" :class="{ selected: selected === mode }" :aria-pressed="selected === mode" @click="selected = mode"><AppIcon :name="mode === 'all' ? 'study' : mode === 'recognition' ? 'book' : mode === 'spelling' ? 'keyboard' : 'headphones'" /><strong>{{ mode === 'all' ? t('综合复习') : t(modeLabels[mode]) }}</strong><small>{{ t('{0} 张待学习', mode === 'all' ? store.studyPlan.cards.length : dueCards(store.data, store.now, mode).length) }}</small></button></div>
+  <section v-else-if="!started" class="study-setup">
+    <h2>{{ t('选择训练') }}</h2>
+    <div class="study-options">
+      <button v-for="mode in (['all', ...cardTypes] as const)" :key="mode" :class="{ selected: selected === mode }"
+        :aria-pressed="selected === mode" @click="selected = mode">
+        <span class="mode-icon" :class="{ sage: mode === 'recognition', peach: mode === 'spelling', lavender: mode === 'listening' }">
+          <AppIcon :name="mode === 'all' ? 'study' : mode === 'recognition' ? 'book' : mode === 'spelling' ? 'keyboard' : 'headphones'" :size="24" />
+        </span>
+        <strong>{{ mode === 'all' ? t('综合复习') : t(modeLabels[mode]) }}</strong>
+        <small>{{ t('{0} 张待学习', mode === 'all' ? store.studyPlan.cards.length : dueCards(store.data, store.now, mode).length) }}</small>
+        <AppIcon v-if="selected === mode" class="selected-mode" name="completed" :size="18" />
+      </button>
+    </div>
     <p v-if="!available.length && selectedPlan.nextAvailableAt" class="study-note" role="status">{{ t('下次复习时间：{0}。', formatDate(selectedPlan.nextAvailableAt)) }}</p>
     <button class="btn btn-primary start-study" :disabled="!available.length" @click="start">{{ available.length ? t('开始练习 · {0} 张卡片', available.length) : waitingForSiblings ? t('稍后再来复习') : t('当前没有到期卡片') }}<AppIcon name="arrow" :size="18" /></button>
     <RouterLink v-if="!available.length && !selectedPlan.nextAvailableAt" to="/words" class="text-link">{{ t('前往词库添加单词') }}</RouterLink>
   </section>
-  <section v-else-if="!current && nextStepAt" class="panel study-finished">
+  <section v-else-if="!current && nextStepAt" class="study-finished">
     <span class="setup-symbol"><AppIcon name="clock" :size="34" /></span><h2>{{ t('等待下一次练习') }}</h2>
     <p>{{ t('已保存 {0} 次复习', complete) }}<span v-if="skipped">{{ t('，跳过 {0} 张卡片', skipped) }}</span>。</p>
     <p role="status">{{ t('下次复习时间：{0}，到期后自动继续。', formatDate(nextStepAt)) }}</p>
     <div class="flex justify-center flex-wrap gap-3"><RouterLink to="/" class="btn btn-primary">{{ t('返回学习概览') }}</RouterLink><button class="btn btn-outline" @click="end">{{ t('结束本轮') }}</button></div>
   </section>
-  <section v-else-if="finished" class="panel study-finished">
+  <section v-else-if="finished" class="study-finished">
     <span class="finish-check"><AppIcon name="check" :size="40" /></span><h2>{{ complete && !skipped ? t('本轮已完成') : t('这轮练习结束了') }}</h2><p>{{ t('已保存 {0} 次复习', complete) }}<span v-if="skipped">{{ t('，跳过 {0} 张卡片', skipped) }}</span>。</p>
     <p v-if="!available.length && selectedPlan.nextAvailableAt" role="status">{{ t('下次复习时间：{0}。', formatDate(selectedPlan.nextAvailableAt)) }}</p>
     <div class="flex justify-center flex-wrap gap-3"><RouterLink to="/" class="btn btn-primary">{{ t('返回学习概览') }}</RouterLink><button class="btn btn-outline" @click="end">{{ t('重新选择训练') }}</button></div>
   </section>
   <div v-else-if="current" class="review-layout">
     <div class="review-progress"><span>{{ t(modeLabels[current.card.cardType]) }}<small>{{ index + 1 }} / {{ total }}</small></span><button class="text-link" :disabled="saving" @click="end">{{ t('结束本轮') }}</button><div class="progress-track"><div :style="{ width: `${index / total * 100}%` }" /></div></div>
-    <section class="panel review-card" :class="{ 'answer-revealed': revealed }">
+    <section class="review-card" :class="{ 'answer-revealed': revealed }">
       <span class="prompt-label">{{ current.card.cardType === 'recognition' ? t('回忆单词含义') : current.card.cardType === 'spelling' ? t('根据释义拼写单词') : t('听音拼写单词') }}</span>
       <template v-if="current.card.cardType === 'recognition'">
         <h2 class="review-lemma" lang="en">{{ current.word.lemma }}</h2>

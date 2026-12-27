@@ -24,6 +24,7 @@
     "check": "npm run typecheck && npm run lint && npm test && npm run build && npm run test:e2e && npm run test:e2e:cloud"
   },
   "dependencies": {
+    "@lucide/vue": "1.96.0",
     "@supabase/supabase-js": "2.119.0",
     "pinia": "4.1.0",
     "ts-fsrs": "6.0.0",

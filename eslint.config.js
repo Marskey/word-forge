@@ -4,8 +4,17 @@ import vue from 'eslint-plugin-vue'
 import vueParser from 'vue-eslint-parser'
 
 export default ts.config(
-  { ignores: ['dist/**', 'node_modules/**', 'playwright-report/**', 'test-results/**'] },
+  { ignores: ['dist/**', '.local-data/test-preview/**', 'node_modules/**', 'playwright-report/**', 'test-results/**'] },
   js.configs.recommended,
+  {
+    files: ['public/flame-demo.js'],
+    languageOptions: {
+      globals: {
+        window: 'readonly', document: 'readonly', performance: 'readonly',
+        requestAnimationFrame: 'readonly', cancelAnimationFrame: 'readonly', ResizeObserver: 'readonly',
+      },
+    },
+  },
   ...ts.configs.recommended,
   ...vue.configs['flat/essential'],
   {

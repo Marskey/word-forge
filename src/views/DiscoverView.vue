@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppIcon from '../components/AppIcon.vue'
 import { t } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -370,7 +371,9 @@ onBeforeUnmount(() => { alive = false; resetGesture(); resetTranslation(); windo
       <div :key="`${current.lemma}:${example?.text}`" class="oxford-flip">
         <div class="oxford-surface" :style="{ transform: `rotateY(${flipAngle}deg)` }">
           <div v-for="side in ['front', 'back']" :key="side" class="panel oxford-face" :class="`oxford-${side}`" :inert="(side === 'back') !== flipped" :aria-hidden="(side === 'back') !== flipped">
-            <div class="oxford-position"><div class="oxford-card-actions"><span v-if="saved">{{ saved.archivedAt ? t('已归档') : t('已收藏') }}</span><button type="button" class="text-link" :aria-pressed="side === 'back'" @click="flip()">{{ side === 'back' ? t('查看原文') : t(example?.translation ? '查看译文' : '查看释义') }}</button><button class="text-link" @click="ignoreCurrent">{{ t('忽略此词') }}</button></div></div>
+            <div class="oxford-position">
+              <AppIcon name="book" :size="24" />
+              <div class="oxford-card-actions"><span v-if="saved">{{ saved.archivedAt ? t('已归档') : t('已收藏') }}</span><button type="button" class="text-link" :aria-pressed="side === 'back'" @click="flip()"><AppIcon name="translate" :size="18" />{{ side === 'back' ? t('查看原文') : t(example?.translation ? '查看译文' : '查看释义') }}</button><button class="text-link" @click="ignoreCurrent">{{ t('忽略此词') }}</button></div></div>
             <div v-if="side === 'front'" class="oxford-face-content">
               <template v-if="example">
                 <p class="oxford-sentence" data-testid="oxford-sentence" lang="en"><template v-for="(part, partIndex) in example.parts" :key="partIndex"><button v-if="part.lookup" type="button" class="sentence-word" :class="{ 'target-word': part.target }" :aria-label="t('查询单词 {0}', part.lookup)" @click="openLookup(part.lookup)">{{ part.text }}</button><span v-else>{{ part.text }}</span></template></p>
@@ -399,12 +402,15 @@ onBeforeUnmount(() => { alive = false; resetGesture(); resetTranslation(); windo
 <style scoped>
 .oxford-deck { position: relative; isolation: isolate; display: grid; max-width: 760px; margin: 0 auto; padding-bottom: 26px; overscroll-behavior: contain; touch-action: none; }
 .oxford-deck:focus { outline: none; }
-.oxford-deck:focus-visible .oxford-flip:not([inert]) .oxford-face { outline: 2px solid #94af6d; outline-offset: 4px; }
+.oxford-deck:focus-visible .oxford-flip:not([inert]) .oxford-face { outline: 2px solid #389882; outline-offset: 4px; }
+.oxford-stack-layer, .oxford-face { border-radius: 8px; background: white; border: 1px solid var(--border); }
 .oxford-stack-layer { grid-area: 1 / 1; min-width: 0; pointer-events: none; transform-origin: center bottom; box-shadow: 0 5px 16px #293b3308; }
-.oxford-stack-far { transform: translateY(24px) scale(.92); }
-.oxford-stack-near { transform: translateY(12px) scale(.96); }
-.oxford-position { display: flex; justify-content: flex-end; color: #89977d; font-size: 12px; }
-.oxford-card-actions { display: flex; align-items: center; gap: 12px; }
+.oxford-stack-far { background: #d2e7e0; transform: translateY(24px) scale(.92); }
+.oxford-stack-near { background: #edf6f3; transform: translateY(12px) scale(.96); }
+.oxford-position { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--accent); font-size: 13px; }
+.oxford-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 18px; }
+.oxford-card-actions button { min-height: 44px; font-size: 14px; }
+.oxford-card-actions button:last-child { color: var(--muted); }
 .oxford-flip { z-index: 1; grid-area: 1 / 1; min-width: 0; display: grid; perspective: 1600px; transform-origin: center bottom; transform: var(--oxford-drag-transform, none); }
 .oxford-flip.oxford-dragging { user-select: none; transition: none; }
 .oxford-slide-active { transition: transform .5s cubic-bezier(.22, .68, .2, 1), opacity .18s ease-in .32s; }
@@ -413,20 +419,27 @@ onBeforeUnmount(() => { alive = false; resetGesture(); resetTranslation(); windo
 .oxford-next-leave-to { transform: translateY(var(--oxford-flight-y)) rotate(-6deg); opacity: 0; }
 .oxford-previous-leave-to { transform: translateY(var(--oxford-flight-y)) rotate(6deg); opacity: 0; }
 .oxford-surface { display: grid; min-width: 0; transform-style: preserve-3d; transition: transform .46s cubic-bezier(.22, .68, .2, 1); }
-.oxford-face { grid-area: 1 / 1; min-width: 0; min-height: min(580px, 70dvh); display: flex; flex-direction: column; padding: 24px 32px; box-shadow: 0 8px 24px #293b3308; -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+.oxford-face { grid-area: 1 / 1; min-width: 0; min-height: min(580px, 70dvh); display: flex; flex-direction: column; padding: 22px 36px; box-shadow: 0 12px 32px #1836320d; -webkit-backface-visibility: hidden; backface-visibility: hidden; }
 .oxford-face-content { flex: 1; min-height: 250px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 18px; padding: 34px 0; text-align: center; }
 .oxford-front { transform: rotateY(0deg); }
-.oxford-back { transform: rotateY(180deg); }
+.oxford-back { background: #f4fbf8; transform: rotateY(180deg); }
 .oxford-face[aria-hidden="true"] { pointer-events: none; }
-.oxford-translation { width: 100%; font-size: clamp(24px, 3.5vw, 34px); line-height: 1.85; text-align: left; overflow-wrap: anywhere; }
-.oxford-translation-status, .oxford-translation-credit { color: #89977d; font-size: 12px; }
+.oxford-translation { width: 100%; font-size: 32px; line-height: 1.85; text-align: left; overflow-wrap: anywhere; }
+.oxford-translation-status, .oxford-translation-credit { color: var(--muted); font-size: 14px; }
 .oxford-translation-error { color: #9b4c3d; line-height: 1.7; }
-.oxford-sentence { width: 100%; font-family: Georgia, serif; font-size: clamp(26px, 4vw, 40px); font-weight: 400; line-height: 1.7; text-align: left; overflow-wrap: anywhere; }
+.oxford-sentence { width: 100%; font-family: var(--serif); font-size: 40px; font-weight: 400; line-height: 1.7; text-align: left; overflow-wrap: anywhere; }
 .sentence-word { display: inline; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; text-align: inherit; cursor: pointer; }
-.sentence-word:hover { background: #edf3e1; }
-.sentence-word:focus-visible { outline: 2px solid #94af6d; outline-offset: 3px; border-radius: 2px; }
-.target-word { font-weight: 700; text-decoration: underline; text-underline-offset: .16em; text-decoration-thickness: .07em; }
+.sentence-word:hover { background: var(--tint); }
+.sentence-word:focus-visible { outline: 2px solid #389882; outline-offset: 3px; border-radius: 2px; }
+.target-word { color: var(--accent); font-weight: 700; text-decoration: underline; text-decoration-color: #70bfa9; text-underline-offset: .16em; text-decoration-thickness: .07em; }
 .oxford-empty { display: grid; justify-items: center; gap: 24px; padding: 60px 20px; }
-@media (max-width: 640px) { .oxford-face { padding: 20px; min-height: 65dvh; } .oxford-face-content { min-height: 220px; } }
+@media (max-width: 640px) {
+  .oxford-face { padding: 14px 18px; min-height: min(63dvh, 540px); }
+  .oxford-face-content { min-height: 220px; }
+  .oxford-card-actions { gap: 0 12px; }
+  .oxford-card-actions button { font-size: 13px; }
+  .oxford-sentence { font-size: 28px; line-height: 1.6; }
+  .oxford-translation { font-size: 23px; }
+}
 @media (prefers-reduced-motion: reduce) { .oxford-surface, .oxford-slide-active { transition: none; } }
 </style>
