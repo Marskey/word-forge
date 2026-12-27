@@ -101,6 +101,18 @@ export const useLibrary = defineStore('library', () => {
         while (changes.length) {
           const change = changes[0]!
           if (!active()) return
+          if (change.type === 'word' && !change.previous) {
+            const pendingCreate = await localCache.beginWordUpload(change.key)
+            if (!active()) return
+            if (!pendingCreate) {
+              // Another tab cancelled or synced this word after we read the queue.
+              changes = await localCache.pendingChanges()
+              if (!active()) return
+              pending.value = changes.length
+              if (changes.length) snapshot = await source.snapshot()
+              continue
+            }
+          }
           await source.replay(change, snapshot)
           if (!active()) return
           await localCache.acknowledge(change.key)
@@ -149,7 +161,7 @@ export const useLibrary = defineStore('library', () => {
     } finally { if (active()) syncing.value = false }
   }
 
-  async function mutate<T>(work: (source: LibraryRepository) => Promise<T>, apply?: (result: T) => void, queueable?: 'word' | 'review'): Promise<T> {
+  async function mutate<T>(work: (source: LibraryRepository) => Promise<T>, apply?: (result: T) => void, queueable?: 'word' | 'review' | 'delete'): Promise<T> {
     await account.initialize(); selectScope()
     if (!account.user) throw new Error('请先登录后使用此功能。')
     if (saving.value) throw new Error('正在保存，请稍候。')
@@ -158,11 +170,13 @@ export const useLibrary = defineStore('library', () => {
     const current = generation, source = local ?? backend
     saving.value = true
     try {
-      if (local) { refreshSequence++; syncing.value = false }
+      if (local && queueable !== 'delete') { refreshSequence++; syncing.value = false }
       const result = await work(source)
       if (generation !== current) throw new Error('账号已切换，请在当前账号重新打开页面。')
       savedAt.value = new Date().toISOString()
       if (local) {
+        // A refused cancellation must not interrupt an upload already in progress.
+        if (queueable === 'delete') { refreshSequence++; syncing.value = false }
         const snapshot = await local.snapshot()
         const changes = await local.pendingChanges()
         if (generation !== current) throw new Error('账号已切换，请在当前账号重新打开页面。')
@@ -188,7 +202,7 @@ export const useLibrary = defineStore('library', () => {
 
   const saveWord = (draft: WordDraft, id?: string, updatedAt?: string) => mutate(source => source.saveWord(draft, id, updatedAt), undefined, 'word')
   const archiveWord = (id: string, archived: boolean) => mutate(source => source.archiveWord(id, archived))
-  const deleteWord = (id: string) => mutate(source => source.deleteWord(id))
+  const deleteWord = (id: string) => mutate(source => source.deleteWord(id), undefined, 'delete')
   async function review(input: ReviewInput, item: ReviewCard) {
     const scopeGeneration = generation
     const { card } = item

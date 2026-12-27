@@ -18,6 +18,7 @@
   "已离线保存": "Saved offline",
   "当前离线，此操作需要联网。": "This action requires a connection.",
   "请在同步完成后再执行此操作。": "Wait for sync to finish before continuing.",
+  "请联网并完成同步后再删除此单词。": "Connect and finish syncing before deleting this word.",
   "本机还有待同步的记录。": "This device has unsynced changes.",
   "“{0}”与云端的修改冲突，已保留本机内容。": "Conflicting changes to “{0}”. Local edits preserved.",
   "离线词典中没有可用的释义，请手动填写或联网后重试。": "No offline definition. Enter it manually or retry online.",

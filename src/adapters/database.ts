@@ -8,7 +8,7 @@ import { compactLegacyWord, displaySnapshot, storedWord } from './word-storage'
 import { sameQueue, type WordSyncConflict } from './word-conflict'
 
 export type PendingChange = { key: number } & (
-  | { type: 'word'; word: Word; previous?: Word; cards: StudyCard[] }
+  | { type: 'word'; word: Word; previous?: Word; cards: StudyCard[]; uploadStarted?: boolean }
   | { type: 'review'; input: ReviewInput; card: StudyCard; word: Word }
 )
 
@@ -98,6 +98,18 @@ export class LocalRepository {
 
   pendingChanges(): Promise<PendingChange[]> {
     return this.transaction('readonly', tx => request(tx.objectStore('pending').getAll()))
+  }
+
+  // Serialize the first upload with cancellation in any tab. A lost response
+  // can leave a committed creation in the queue until the next sync.
+  beginWordUpload(key: number): Promise<boolean> {
+    return this.transaction('readwrite', async tx => {
+      const pending = tx.objectStore('pending')
+      const change = await request(pending.get(key)) as PendingChange | undefined
+      if (change?.type !== 'word' || change.previous) return false
+      if (!change.uploadStarted) await request(pending.put({ ...change, uploadStarted: true }))
+      return true
+    })
   }
 
   acknowledge(key: number): Promise<void> {
@@ -256,6 +268,16 @@ export class LocalRepository {
 
   async deleteWord(id: string): Promise<void> {
     await this.transaction('readwrite', async tx => {
+      if (this.queueChanges) {
+        const pending = tx.objectStore('pending')
+        const changes = await request(pending.getAll()) as PendingChange[]
+        const history = changes.filter(item => item.word.id === id)
+        const first = history[0]
+        if (first?.type !== 'word' || first.previous || first.uploadStarted) {
+          throw new Error('请联网并完成同步后再删除此单词。')
+        }
+        for (const item of history) await request(pending.delete(item.key))
+      }
       const cards = tx.objectStore('cards')
       const events = tx.objectStore('events')
       const related = await request(cards.index('wordId').getAll(id)) as StudyCard[]
