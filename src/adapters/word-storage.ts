@@ -103,7 +103,7 @@ export function displayWord(word: Word): Word {
   return withPrimarySense({ ...word, enrichment, senses })
 }
 
-export async function displaySnapshot(snapshot: Snapshot): Promise<Snapshot> {
-  await prepareDictionary(snapshot.words)
+export async function displaySnapshot(snapshot: Snapshot, cachedOnly = false): Promise<Snapshot> {
+  await prepareDictionary(snapshot.words, cachedOnly)
   return { ...snapshot, words: snapshot.words.map(displayWord) }
 }

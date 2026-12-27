@@ -37,7 +37,7 @@ const personalExamples = ref<PersonalExample[]>(initialWord?.senses?.[0]?.person
 function requiresExample(sense: WordSense) {
   return !sense.id.startsWith('mw-local:') && !hasExample(sense)
 }
-const needsPrimaryExample = computed(() => !primarySenseId.value.startsWith('mw-local:') && !personalExamples.value.some(example => example.text.trim()))
+const needsPrimaryExample = computed(() => !offline.value && !primarySenseId.value.startsWith('mw-local:') && !personalExamples.value.some(example => example.text.trim()))
 const tags = ref(props.word?.tags.join(', ') ?? '')
 const selectedTags = computed(() => parseTags(tags.value))
 const tagSuggestions = computed(() => suggestedTags(store.data.words, selectedTags.value))
@@ -75,6 +75,8 @@ const pronunciationSource = ref<PronunciationSource>(props.word?.enrichment?.pro
 const pronunciationResult = ref<(NonNullable<LookupResult['pronunciation']> & { revision: number }) | undefined>(inheritedLookup?.result?.pronunciation ? { ...inheritedLookup.result.pronunciation, revision: 0 } : undefined)
 const detailsVisible = ref(Boolean(props.word))
 const saving = ref(false)
+const offline = ref(navigator.onLine === false)
+const quickSave = computed(() => !detailsVisible.value && (offline.value || !!lookupError.value || loading.value))
 const dialog = ref<HTMLDialogElement>()
 const { showModal, close } = useModalDialog(dialog)
 const first = ref<HTMLInputElement>()
@@ -302,6 +304,8 @@ watch(lemma, (value, oldValue) => {
 
 onMounted(async () => {
   previousFocus = document.activeElement as HTMLElement
+  window.addEventListener('online', updateNetwork)
+  window.addEventListener('offline', updateNetwork)
   showModal()
   await nextTick()
   first.value?.focus()
@@ -314,12 +318,18 @@ onMounted(async () => {
     } else lookupError.value = inheritedLookup.error ?? '查词失败，可重试或手动填写。'
   } else if (props.initialLemma && !props.word) void lookup()
 })
-onBeforeUnmount(() => { cancelLookup(); close(); previousFocus?.focus({ preventScroll: true }) })
+onBeforeUnmount(() => { cancelLookup(); close(); previousFocus?.focus({ preventScroll: true }); window.removeEventListener('online', updateNetwork); window.removeEventListener('offline', updateNetwork) })
+
+function updateNetwork() { offline.value = navigator.onLine === false }
 
 async function save(allowIncomplete = false) {
-  if (saving.value || loading.value || pronunciationLoading.value) return
-  if (!detailsVisible.value) { await lookup(); return }
-  if (!allowIncomplete && missingContent.value.length) {
+  if (saving.value || duplicate.value) return
+  if (!detailsVisible.value) {
+    if (!quickSave.value) { await lookup(); return }
+    allowIncomplete = true
+  }
+  cancelLookup()
+  if (!allowIncomplete && !offline.value && missingContent.value.length) {
     error.value = t('还缺{0}。请重新查词或补全；暂时查不到时可选择“先收藏，稍后补全”。', missingContent.value.join(t('和')))
     return
   }
@@ -368,8 +378,8 @@ async function save(allowIncomplete = false) {
           <section v-if="index === 0" class="editor-sense" aria-labelledby="editor-primary-sense">
             <h3 id="editor-primary-sense">{{ t('词义 1') }}</h3>
             <div class="editor-field-grid">
-              <label>{{ t('简单英文解释') }} <span class="required">*</span><textarea v-model="definition" required maxlength="1000" rows="2" :placeholder="t('查词后自动填入当前词义的英文解释')" lang="en" @input="edited('definition')" /><ContentCredit :credit="enrichment?.sources.definition" /></label>
-              <label>{{ t('中文核心释义') }} <span class="required">*</span><textarea v-model="meaningZh" required maxlength="500" rows="2" :placeholder="t('自动查询后填入，也可以修改')" @input="edited('meaningZh')" /><ContentCredit :credit="enrichment?.sources.meaningZh" /></label>
+              <label>{{ t('简单英文解释') }} <span v-if="!offline" class="required">*</span><textarea v-model="definition" :required="!offline" maxlength="1000" rows="2" :placeholder="t('查词后自动填入当前词义的英文解释')" lang="en" @input="edited('definition')" /><ContentCredit :credit="enrichment?.sources.definition" /></label>
+              <label>{{ t('中文核心释义') }} <span v-if="!offline" class="required">*</span><textarea v-model="meaningZh" :required="!offline" maxlength="500" rows="2" :placeholder="t('自动查询后填入，也可以修改')" @input="edited('meaningZh')" /><ContentCredit :credit="enrichment?.sources.meaningZh" /></label>
             </div>
             <div class="editor-field-grid editor-examples">
               <label>{{ t('英文例句') }} <span v-if="needsPrimaryExample" class="required">*</span><textarea v-model="exampleText" :required="needsPrimaryExample" maxlength="2000" rows="3" :placeholder="t('查词后自动填入例句')" lang="en" @input="edited('exampleText')" /><ContentCredit :credit="enrichment?.sources.exampleText" /></label>
@@ -399,13 +409,20 @@ async function save(allowIncomplete = false) {
             </div>
             <p v-if="selectedTags.length >= 10" class="error-text">{{ t('最多选择 10 个标签，可取消已选标签。') }}</p>
           </div>
-          <div v-if="missingContent.length" class="lookup-message"><span>{{ t('待补全：{0}。优先重新查词；词典不可用时也能先保留这个单词。', missingContent.join(t('、'))) }}</span><button type="button" class="text-link" :disabled="saving || loading || pronunciationLoading || !!duplicate || !meaningZh.trim()" @click="save(true)">{{ t('先收藏，稍后补全') }}</button></div>
+          <div v-if="missingContent.length || !meaningZh.trim()" class="lookup-message"><span>{{ offline ? t('当前离线，可以先保存单词，释义稍后补全。') : t('待补全：{0}。优先重新查词；词典不可用时也能先保留这个单词。', missingContent.join(t('、')) || t('中文核心释义')) }}</span><button type="button" class="text-link" :disabled="saving || !!duplicate" @click="save(true)">{{ t('先收藏，稍后补全') }}</button></div>
         </template>
         <WordForms :forms="enrichment?.wordForms" />
         <ul v-if="warnings.length && entries.length" class="lookup-warnings"><li v-for="warning in warnings" :key="warning">{{ t(warning) }}</li></ul>
         <p v-if="error" role="alert" class="alert alert-error">{{ t(error) }}</p>
       </div>
-      <footer class="editor-footer"><button v-if="!detailsVisible" type="button" class="btn btn-ghost" @click="manualMode">{{ t('手动填写') }}</button><button v-else type="button" class="btn btn-ghost" :disabled="saving" @click="emit('close')">{{ t('取消') }}</button><button type="submit" class="btn btn-primary" :disabled="saving || loading || pronunciationLoading || !!duplicate || !lemma.trim()"><AppIcon :name="detailsVisible ? 'plus' : 'search'" :size="17" />{{ loading ? t('正在查词…') : saving ? t('保存中…') : !detailsVisible ? t('查词并补全') : word ? t('保存修改') : t('添加到词库') }}</button></footer>
+      <footer class="editor-footer">
+        <button v-if="!detailsVisible" type="button" class="btn btn-ghost" @click="manualMode">{{ t('手动填写') }}</button>
+        <button v-else type="button" class="btn btn-ghost" :disabled="saving" @click="emit('close')">{{ t('取消') }}</button>
+        <button type="submit" class="btn btn-primary" :disabled="saving || !!duplicate || !lemma.trim()">
+          <AppIcon :name="detailsVisible || quickSave ? 'plus' : 'search'" :size="17" />
+          {{ saving ? t('保存中…') : detailsVisible ? word ? t('保存修改') : t('添加到词库') : offline ? t('离线添加') : quickSave ? t('先收藏，稍后补全') : t('查词并补全') }}
+        </button>
+      </footer>
     </form>
   </dialog>
 </template>

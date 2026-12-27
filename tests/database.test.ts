@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LocalRepository } from '../src/adapters/database'
+import { wordConflict } from '../src/adapters/word-conflict'
 import { dueCards } from '../src/domain/learning'
 import { createBackup } from '../src/adapters/backup'
 import { validateSnapshot } from '../src/domain/import-data'
@@ -109,6 +110,17 @@ describe('transactional local repository', () => {
     expect((await repo.snapshot()).cards).toEqual(before.cards)
     await expect(repo.saveWord({ ...draft, meaningZh: '旧修改' }, word.id, '2000-01-01T00:00:00.000Z')).rejects.toThrow('另一标签页')
     expect(updated.meaningZh).toBe('静心思考')
+  })
+  it('applies the selected cloud version and clears the conflicting local write atomically', async () => {
+    const queuedRepo = new LocalRepository(`conflict-resolution-${crypto.randomUUID()}`, true)
+    try {
+      const saved = await queuedRepo.saveWord(draft)
+      const remote = { ...saved, meaningZh: '云端释义', updatedAt: '2026-12-26T01:02:03.000Z' }
+      const conflict = wordConflict(await queuedRepo.pendingChanges(), saved.id, remote)!
+      await queuedRepo.applyWordConflict(conflict, remote, await queuedRepo.snapshot())
+      expect((await queuedRepo.snapshot()).words[0]).toMatchObject({ id: saved.id, meaningZh: '云端释义' })
+      expect(await queuedRepo.pendingChanges()).toHaveLength(0)
+    } finally { await queuedRepo.close() }
   })
   it('round-trips personal examples on a legacy word without changing its cards or history', async () => {
     const { word, card } = await setup()

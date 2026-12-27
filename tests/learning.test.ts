@@ -32,8 +32,10 @@ describe('spelling feedback', () => {
 
 describe('word validation', () => {
   it('normalizes tags and required text', () => { expect(validateWord({ ...draft, lemma: ' MEDITATE ', tags: [' Daily ', 'daily', ''] })).toMatchObject({ lemma: 'meditate', tags: ['daily'] }) })
-  it('rejects missing meaning and invalid lemma', () => {
-    expect(() => validateWord({ ...draft, meaningZh: ' ' })).toThrow('中文')
+  it('allows a word without a meaning while it is waiting for completion', () => {
+    expect(validateWord({ ...draft, meaningZh: ' ' })).toMatchObject({ lemma: 'meditate', meaningZh: '' })
+  })
+  it('rejects invalid lemma', () => {
     expect(() => validateWord({ ...draft, lemma: '冥想' })).toThrow('英文')
     expect(() => validateWord({ ...draft, lemma: '' })).toThrow('英文')
   })

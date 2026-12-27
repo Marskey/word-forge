@@ -117,7 +117,7 @@ async function onlineLookup(word: string, signal?: AbortSignal, source?: Pronunc
 
 // Resolve by exact lemma and sense ID. Never ask an online provider to
 // substitute a different definition for a missing local pack.
-export async function prepareDictionary(words: WordDraft[]) {
+export async function prepareDictionary(words: WordDraft[], cachedOnly = false) {
   const heads = new Set<string>(), fallback = new Map<string, boolean>()
   for (const word of words) {
     const { lemma, enrichment } = word
@@ -130,14 +130,14 @@ export async function prepareDictionary(words: WordDraft[]) {
       else if (/^(wiktionary|mw-content):/.test(id)) fallback.set(lemma, !!refs || !!fallback.get(lemma))
     }
   }
-  const matches = await lookupLocalHeadwords([...heads])
+  const matches = await lookupLocalHeadwords([...heads], cachedOnly)
   for (const [lemma, entries] of matches) localLearningContent(lemma, entries)
   const lookups = [...fallback]
   for (let index = 0; index < lookups.length; index += 4) {
     await Promise.all(lookups.slice(index, index + 4).map(async ([lemma, required]) => {
       const entries = await cachedOnlineEntries(lemma)
       if (entries?.length) remember(lemma, entries)
-      else if (required && navigator.onLine !== false) await onlineLookup(lemma, AbortSignal.timeout(5000)).catch(() => undefined)
+      else if (required && !cachedOnly && navigator.onLine !== false) await onlineLookup(lemma, AbortSignal.timeout(5000)).catch(() => undefined)
     }))
   }
 }

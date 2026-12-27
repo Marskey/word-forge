@@ -15,7 +15,10 @@ const added = computed(() => local.value.words.filter(word => !library.data.word
 onMounted(async () => { if (account.user) try { local.value = await repository.snapshot() } catch { error.value = '本机词库暂时无法读取。' } })
 async function sync() {
   message.value = ''; error.value = ''
-  try { await library.refresh(); message.value = '同步完成。' } catch { /* Library exposes the actual error. */ }
+  try {
+    await library.refresh(true)
+    if (navigator.onLine && !library.pending && !library.syncError && library.lastSyncedAt) message.value = '同步完成。'
+  } catch { /* Library exposes the actual error. */ }
 }
 async function upload() {
   if (!confirmed.value || busy.value) return

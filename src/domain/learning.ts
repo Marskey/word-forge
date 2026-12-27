@@ -18,7 +18,6 @@ export function validateWord(draft: WordDraft): WordDraft {
   if (!lemma || lemma.length > 100 || !/^[a-z][a-z '\-’.]*$/.test(lemma)) {
     throw new Error('请输入英文单词或短语（最多 100 个字符）。')
   }
-  if (!draft.meaningZh.trim()) throw new Error('请填写中文核心释义。')
   if (draft.meaningZh.length > 500 || draft.definition.length > 1000 || draft.exampleText.length > 2000 || draft.exampleTranslation.length > 2000 || draft.phonetic.length > 200) {
     throw new Error('内容过长，请保留简短释义和例句。')
   }

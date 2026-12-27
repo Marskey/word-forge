@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { CloudRepository, cloudMessage, fromCloudSnapshot, toCloudCard, toCloudEvent, toCloudWord } from '../src/adapters/cloud-repository'
+import { WordSyncConflictError } from '../src/adapters/word-conflict'
 import { prepareImport } from '../src/adapters/data-transfer'
 import { LocalRepository } from '../src/adapters/database'
 import { cloudConfig } from '../src/domain/cloud-config'
@@ -141,6 +142,25 @@ describe('cloud repository', () => {
     await expect(c.repo.review({ ...input, expectedVersion: 1 })).rejects.toThrow('另一设备')
     await expect(c.repo.review({ ...input, answerText: 'wrong' })).rejects.toThrow('不一致')
     expect(c.rpc.mock.calls.every(([name]) => name === 'wordforge_snapshot')).toBe(true)
+  })
+  it('reports a word conflict and can explicitly overwrite the current cloud version with local content', async () => {
+    const local = new LocalRepository(`cloud-conflict-${crypto.randomUUID()}`, true)
+    try {
+      const source = await fixture()
+      const base = await local.saveWord(source.words[0]!)
+      const before = await local.snapshot()
+      const queued = await local.pendingChanges()
+      await local.acknowledge(queued[0]!.key)
+      await local.saveWord({ ...base, meaningZh: '本机修改' }, base.id, base.updatedAt)
+      const change = (await local.pendingChanges()).find(item => item.type === 'word')!
+      const remote = { ...base, meaningZh: '云端修改', updatedAt: '2026-12-26T01:02:03.000Z' }
+      const c = client({ ...before, words: [remote] })
+      await expect(c.repo.replay(change, { ...before, words: [remote] })).rejects.toBeInstanceOf(WordSyncConflictError)
+      c.rpc.mockImplementation(async (name, args) => ({ data: name === 'wordforge_save_word' ? { ...(args as { p_word: Record<string, unknown> }).p_word, updated_at: remote.updatedAt } : raw(before), error: null }))
+      const saved = await c.repo.resolveWordConflict(change, remote)
+      expect(saved.meaningZh).toBe('本机修改')
+      expect(c.rpc).toHaveBeenCalledWith('wordforge_save_word', expect.objectContaining({ p_expected_updated_at: remote.updatedAt, p_cards: [] }))
+    } finally { await local.close() }
   })
   it('protects against an account change before or during a request', async () => {
     const c = client(await fixture())

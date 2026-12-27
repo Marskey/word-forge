@@ -5,6 +5,7 @@ import { createSchedule, schedulerAdapter, schedulerVersion, validateImportedSch
 import { validateSnapshot } from '../domain/import-data'
 import { prepareDictionary } from './dictionary'
 import { compactLegacyWord, displaySnapshot, storedWord } from './word-storage'
+import { sameQueue, type WordSyncConflict } from './word-conflict'
 
 export type PendingChange = { key: number } & (
   | { type: 'word'; word: Word; previous?: Word; cards: StudyCard[] }
@@ -81,7 +82,7 @@ export class LocalRepository {
       ])
       return { words, cards, events }
     })
-    const displayed = await displaySnapshot(snapshot)
+    const displayed = await displaySnapshot(snapshot, this.queueChanges)
     const upgrades = snapshot.words.map(compactLegacyWord).filter((word): word is Word => !!word)
     if (upgrades.length) {
       await this.transaction('readwrite', async tx => {
@@ -101,6 +102,61 @@ export class LocalRepository {
 
   acknowledge(key: number): Promise<void> {
     return this.transaction('readwrite', tx => request(tx.objectStore('pending').delete(key)))
+  }
+
+  async applyWordConflict(conflict: WordSyncConflict, selected: Word | undefined, remote: Snapshot, restored = false): Promise<void> {
+    const queued = await this.pendingChanges()
+    if (!sameQueue(conflict, queued)) throw new Error('本机记录已更新，请重新同步。')
+    const scheduler = queued.some(item => item.word.id === conflict.change.word.id && item.type === 'review')
+      ? await schedulerAdapter() : undefined
+    await this.transaction('readwrite', async tx => {
+      const pending = tx.objectStore('pending')
+      const changes = await request(pending.getAll()) as PendingChange[]
+      if (!sameQueue(conflict, changes)) throw new Error('本机记录已更新，请重新同步。')
+      const words = tx.objectStore('words')
+      const cards = tx.objectStore('cards')
+      const events = tx.objectStore('events')
+      const localId = conflict.change.word.id
+      const related = changes.filter(item => item.word.id === localId)
+      for (const item of related) {
+        if (item.type === 'word' || !selected || restored) await request(pending.delete(item.key))
+      }
+      if (selected?.id === localId) {
+        await request(words.put(storedWord(selected)))
+        return
+      }
+
+      // Independently added and restored words have new IDs. Release the unique lemma first.
+      const relatedCards = await request(cards.index('wordId').getAll(localId)) as StudyCard[]
+      for (const card of relatedCards) {
+        for (const key of await request(events.index('cardId').getAllKeys(card.id))) await request(events.delete(key))
+        await request(cards.delete(card.id))
+      }
+      await request(words.delete(localId))
+      if (!selected) return
+      const word = storedWord(selected)
+      await request(words.put(word))
+      const replacements = remote.cards.filter(c => c.wordId === selected.id)
+      const byMode = new Map(replacements.map(c => [c.cardType, c]))
+      const ids = new Set(replacements.map(c => c.id))
+      for (const event of remote.events) if (ids.has(event.cardId)) await request(events.put(event))
+      for (const item of related) {
+        if (restored || item.type !== 'review') continue
+        const card = byMode.get(item.card.cardType)
+        if (!card || (card.lastReviewAt && Date.parse(card.lastReviewAt) > Date.parse(item.input.reviewedAt))) {
+          throw new Error('复习时间与云端不一致，请校准设备时间后重新开始。')
+        }
+        const input = { ...item.input, cardId: card.id, expectedVersion: card.version }
+        if (!scheduler) throw new Error('复习调度器暂不可用，请稍后重试。')
+        const { log, ...schedule } = scheduler.review(card.fsrsState, input.rating, new Date(input.reviewedAt))
+        const createdAt = new Date().toISOString()
+        await request(pending.put({ ...item, input, word, card }))
+        await request(events.put({ ...input, mode: card.cardType, schedulerVersion, schedulerLog: log, createdAt }))
+        byMode.set(card.cardType, { ...card, ...schedule, lastReviewAt: input.reviewedAt,
+          reviewCount: card.reviewCount + 1, version: card.version + 1, updatedAt: createdAt })
+      }
+      for (const card of byMode.values()) await request(cards.put(card))
+    })
   }
 
   async importSnapshot(value: Snapshot): Promise<{ added: number; skipped: number; events: number }> {
@@ -157,7 +213,7 @@ export class LocalRepository {
 
   async saveWord(input: WordDraft, id?: string, expectedUpdatedAt?: string): Promise<Word> {
     const draft = validateWord(input)
-    await prepareDictionary([draft])
+    await prepareDictionary([draft], this.queueChanges)
     const now = new Date().toISOString()
     const initial = await createSchedule(new Date(now))
     return this.transaction('readwrite', async tx => {

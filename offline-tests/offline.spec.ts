@@ -58,6 +58,30 @@ test('restart, add a word and review offline, then sync once', async ({ page, co
   expect(cached.some(path => /^\/(api|rest|auth)\//.test(path))).toBe(false)
 })
 
+test('adds a placeholder word offline without downloading the dictionary', async ({ page, context }) => {
+  const cloud = cloudFixture()
+  const state = cloud.state('one@example.com')
+  await cloud.install(page)
+  await login(page)
+  await page.evaluate(async () => { await navigator.serviceWorker.ready })
+  await page.route('**/api/**', route => route.abort())
+  await context.setOffline(true)
+  await page.goto('/words')
+  await page.getByRole('button', { name: '添加单词', exact: true }).first().click()
+  const editor = page.getByRole('dialog')
+  await editor.getByLabel('英文单词').fill('offline')
+  await editor.getByRole('button', { name: '离线添加', exact: true }).click()
+  await expect(editor).toHaveCount(0)
+  await expect(page.locator('.word-row')).toContainText('offline')
+  await expect(page.locator('.save-status')).toContainText('待同步 1 条')
+  await page.reload()
+  await expect(page.locator('.word-row')).toContainText('offline')
+  expect(state.words).toHaveLength(0)
+  await context.setOffline(false)
+  await expect.poll(() => state.words.length).toBe(1)
+  expect(state.words[0]).toMatchObject({ lemma: 'offline', meaning_zh: '' })
+})
+
 test('a concurrent cloud edit never overwrites an offline edit', async ({ page, context }) => {
   const cloud = cloudFixture()
   await cloud.install(page)
@@ -76,10 +100,103 @@ test('a concurrent cloud edit never overwrites an offline edit', async ({ page, 
   await expect(page.locator('.save-status')).toContainText('待同步 1 条')
   const remote = cloud.state('one@example.com').words[0]!
   remote.meaning_zh = '另一台设备的修改'
+  const senses = remote.senses as { meaningZh: string }[]
+  senses[0]!.meaningZh = '另一台设备的修改'
   remote.updated_at = new Date().toISOString()
   await context.setOffline(false)
-  await expect(page.getByRole('alert').filter({ hasText: '冲突' })).toBeVisible()
-  await page.reload()
+  await expect(page.getByRole('heading', { name: '同步冲突', exact: true })).toBeVisible()
+  const conflict = page.getByRole('dialog', { name: '同步冲突' })
+  await expect(conflict).toContainText('另一台设备的修改')
+  remote.meaning_zh = senses[0]!.meaningZh = '最新修改'
+  remote.updated_at = new Date(Date.now() + 1000).toISOString()
+  await conflict.getByRole('button', { name: '使用本机版本' }).click()
+  await expect(conflict).toContainText('最新修改')
+  expect(cloud.state('one@example.com').words[0]!.meaning_zh).toBe('最新修改')
+  await page.getByRole('button', { name: '使用本机版本', exact: true }).click()
+  await expect(page.getByText('云端已同步', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: '本机修改', exact: true })).toBeVisible()
-  expect(remote.meaning_zh).toBe('另一台设备的修改')
+  expect(cloud.state('one@example.com').words[0]!.meaning_zh).toBe('本机修改')
 })
+
+test('can choose the cloud version after an offline edit conflicts', async ({ page, context }) => {
+  const cloud = cloudFixture()
+  await cloud.install(page)
+  await login(page)
+  await addWord(page)
+  await page.goto('/settings')
+  await page.getByRole('button', { name: '立即同步' }).click()
+  await expect(page.getByText('同步完成。', { exact: true })).toBeVisible()
+  await context.setOffline(true)
+  await page.goto('/words')
+  await page.locator('.word-row').first().click()
+  await page.getByRole('button', { name: '编辑单词', exact: true }).click()
+  await page.getByLabel('中文核心释义').fill('本机修改')
+  await page.getByRole('button', { name: '保存修改', exact: true }).click()
+  const remote = cloud.state('one@example.com').words[0]!
+  remote.meaning_zh = '云端修改'
+  const senses = remote.senses as { meaningZh?: string }[]
+  senses[0]!.meaningZh = '云端修改'
+  remote.updated_at = new Date().toISOString()
+  await context.setOffline(false)
+  await expect(page.getByRole('heading', { name: '同步冲突', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '使用云端版本', exact: true }).click()
+  await expect(page.getByText('云端已同步', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '云端修改', exact: true })).toBeVisible()
+})
+
+test('saves locally when the browser reports online but Supabase is unreachable', async ({ page }) => {
+  const cloud = cloudFixture()
+  await cloud.install(page)
+  await login(page)
+  const rpc = '**/rest/v1/rpc/**'
+  await page.route(rpc, route => route.abort('failed'))
+  await addWord(page, 'unreachable')
+  await expect(page.locator('.save-status')).toContainText('待同步 1 条')
+  expect(cloud.state('one@example.com').words).toHaveLength(0)
+  await page.unroute(rpc)
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(page.locator('.save-status')).toContainText('云端已同步')
+  expect(cloud.state('one@example.com').words).toMatchObject([{ lemma: 'unreachable' }])
+})
+
+for (const choice of ['本机', '云端']) {
+  test('resolves two new copies of the same word using ' + choice, async ({ page, context, browser }, info) => {
+    const cloud = cloudFixture()
+    const state = cloud.state('one@example.com')
+    await cloud.install(page)
+    await login(page)
+    await page.evaluate(async () => { await navigator.serviceWorker.ready })
+    await context.setOffline(true)
+    await addWord(page)
+    await page.locator('.word-row').first().click()
+    await page.getByRole('button', { name: '编辑单词' }).click()
+    await page.getByLabel('中文核心释义').fill('本机最终释义')
+    await page.getByRole('button', { name: '保存修改' }).click()
+    await expect(page.locator('.save-status')).toContainText('待同步 2 条')
+    await addWord(page, 'another')
+    const other = await browser.newPage({ baseURL: 'http://127.0.0.1:4173' })
+    try {
+      await cloud.install(other)
+      await login(other)
+      await addWord(other)
+      await expect(other.locator('.save-status')).toContainText('云端已同步')
+    } finally { await other.close() }
+    const id = state.words[0]!.id
+    const cards = state.cards.map(c => c.id)
+    await context.setOffline(false)
+    const dialog = page.getByRole('dialog', { name: '同步冲突' })
+    await expect(dialog).toContainText('本机最终释义')
+    await expect(dialog).toContainText('冥想')
+    await page.screenshot({ path: info.outputPath('duplicate-conflict.png') })
+    await dialog.getByRole('button', { name: '使用' + choice + '版本' }).click()
+    await expect(page.locator('.save-status')).toContainText('云端已同步')
+    const expected = choice === '本机' ? '本机最终释义' : '冥想'
+    expect(state.words.find(w => w.id === id)?.meaning_zh).toBe(expected)
+    expect(state.words).toHaveLength(2)
+    expect(state.cards.filter(c => c.word_id === id).map(c => c.id)).toEqual(cards)
+    await context.setOffline(true)
+    await page.reload()
+    await expect(page.locator('.word-row')).toHaveCount(2)
+    await expect(page.locator('.word-row').filter({ hasText: 'meditate' })).toContainText(expected)
+  })
+}

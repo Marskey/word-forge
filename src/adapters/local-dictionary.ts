@@ -56,6 +56,7 @@ function bucket(key: string, count: number) {
 }
 
 async function fetchFile(path: string, signal?: AbortSignal) {
+  if (navigator.onLine === false) throw new Error('本地词典暂不可用，请重试。')
   const timeout = AbortSignal.timeout(30_000)
   const response = await accountFetch(path, { signal: signal ? AbortSignal.any([timeout, signal]) : timeout })
   if (!response.ok) throw new Error('本地词典暂不可用，请重试。')
@@ -129,14 +130,16 @@ async function loadManifest(signal?: AbortSignal) {
   return data
 }
 
-async function loadShard(data: Manifest, key: string, signal?: AbortSignal): Promise<Shard> {
+async function loadShard(data: Manifest, key: string, signal?: AbortSignal, cachedOnly = false): Promise<Shard> {
   signal?.throwIfAborted()
   const digest = data.shards[bucket(key, data.shards.length)]!
   const loaded = memory.get(digest)
   if (loaded) return loaded
   const current = generation
   const path = url(digest + '.gz')
-  const bytes = await cached<ArrayBuffer>(digest) ?? await verifiedBytes(await fetchFile(path, signal), digest)
+  const local = await cached<ArrayBuffer>(digest)
+  if (!local && cachedOnly) throw new Error('本地词典暂不可用，请重试。')
+  const bytes = local ?? await verifiedBytes(await fetchFile(path, signal), digest)
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
   const shard = await new Response(stream).json()
   signal?.throwIfAborted()
@@ -182,10 +185,10 @@ export async function lookupLocalDictionary(word: string, signal?: AbortSignal):
 
 // Library reads need exact heads only. Decompress each shard once, even when
 // hundreds of words in the same snapshot share it.
-export async function lookupLocalHeadwords(words: string[]) {
+export async function lookupLocalHeadwords(words: string[], cachedOnly = false) {
   const result = new Map<string, LocalDictionaryEntry[]>()
   if (!words.length) return result
-  const data = manifest ?? await loadManifest().catch(() => undefined)
+  const data = cachedOnly ? await installedManifest() ?? manifest : manifest ?? await loadManifest().catch(() => undefined)
   if (!data) return result
   const groups = new Map<number, string[]>()
   for (const word of words) {
@@ -197,7 +200,7 @@ export async function lookupLocalHeadwords(words: string[]) {
   const batches = [...groups.values()]
   for (let start = 0; start < batches.length; start += 4) {
     await Promise.all(batches.slice(start, start + 4).map(async group => {
-      const shard = await loadShard(data, lookupKey(group[0]!)).catch(() => undefined)
+      const shard = await loadShard(data, lookupKey(group[0]!), undefined, cachedOnly).catch(() => undefined)
       if (!shard) return
       for (const word of group) {
         const key = lookupKey(word)

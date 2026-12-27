@@ -7,6 +7,7 @@ import { useLibrary } from './stores/library'
 import AppIcon from './components/AppIcon.vue'
 import PronunciationHelp from './components/PronunciationHelp.vue'
 import ExampleLookupHost from './components/ExampleLookupHost.vue'
+import SyncConflictDialog from './components/SyncConflictDialog.vue'
 import { useAccount } from './stores/account'
 
 const store = useLibrary()
@@ -43,7 +44,10 @@ function onVisible() { if (document.visibilityState === 'visible') void refresh(
 let timer: ReturnType<typeof setInterval>
 onMounted(() => {
   void refresh()
-  timer = setInterval(() => { store.now = new Date(); if (store.cloud && document.visibilityState === 'visible' && online.value && !store.saving && !store.syncing) void refresh() }, 30000)
+  timer = setInterval(() => {
+    store.now = new Date()
+    if (store.cloud && document.visibilityState === 'visible' && online.value && store.pending && !store.saving && !store.syncing) void refresh()
+  }, 1000)
   window.addEventListener('focus', refresh)
   window.addEventListener('online', updateNetwork)
   window.addEventListener('offline', updateNetwork)
@@ -78,11 +82,12 @@ onBeforeUnmount(() => {
       <main id="main" class="main-content" :aria-busy="Boolean(pendingRoute)">
         <div v-if="navigationError" class="alert alert-error" role="alert"><span>{{ t(navigationError) }}</span><a :href="failedPath" class="btn btn-soft">{{ t('重新打开') }}</a></div>
         <div v-if="!online" class="alert alert-info" role="status">{{ t('当前离线，联网后自动同步。') }}</div>
-        <div v-if="online && store.pending && store.syncError" class="alert alert-error" role="alert">{{ t(store.syncError) }}<button class="btn btn-soft" @click="refresh">{{ t('重试') }}</button></div>
+        <div v-if="online && store.pending && store.syncError" class="alert alert-error" role="alert">{{ t(store.syncError) }}<button class="btn btn-soft" @click="store.conflict ? store.conflictDeferred = false : refresh()">{{ store.conflict ? t('处理冲突') : t('重试') }}</button></div>
         <div v-if="store.error" class="alert alert-error" role="alert"><span>{{ t(store.error) }}</span><button class="btn btn-soft" @click="refresh">{{ t('重新读取') }}</button></div>
         <div v-if="!store.ready && !store.error" class="loading-state" role="status">{{ t('正在打开你的学习空间…') }}</div>
         <template v-if="store.ready">
           <div v-if="store.notice" class="notice" role="status"><AppIcon name="check" :size="18" />{{ t(store.notice) }}<button class="icon-btn" :aria-label="t('关闭提示')" @click="store.notice = ''"><AppIcon name="close" :size="16" /></button></div>
+          <SyncConflictDialog v-if="store.conflict && !store.conflictDeferred" :conflict="store.conflict" :busy="store.syncing" :error="store.conflictError" @choose="store.resolveConflict" @defer="store.conflictDeferred = true" />
           <RouterView :key="`${account.scope}:${route.path}`" />
           <ExampleLookupHost :key="account.scope" />
         </template>

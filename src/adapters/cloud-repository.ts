@@ -5,6 +5,7 @@ import type { LibraryRepository, ReviewCard } from '../domain/repository'
 import { isSpellingCorrect, validateWord } from '../domain/learning'
 import { validateSnapshot } from '../domain/import-data'
 import type { PendingChange } from './database'
+import { remoteWord, wordConflict, WordSyncConflictError, type WordChange } from './word-conflict'
 import { prepareDictionary } from './dictionary'
 import { compactLegacyWord, displayWord, storedWord } from './word-storage'
 import { createSchedule, schedulerAdapter, schedulerStateVersion, schedulerVersion, validateImportedSchedule } from './scheduler'
@@ -141,18 +142,33 @@ export class CloudRepository implements LibraryRepository {
     const { word, previous, cards } = change
     await prepareDictionary(previous ? [previous, word] : [word])
     const index = remote.words.findIndex(w => w.id === word.id)
-    const current = remote.words[index]
+    const current = remoteWord(change, remote)
     // PostgreSQL assigns timestamps and reorders JSON object keys. Compare editable fields
     // before retrying an uncertain commit or applying consecutive offline edits.
     if (current && sameWord(current, word)) return
-    if (previous ? !current || !sameWord(current, previous) : current || remote.words.some(w => w.lemma === word.lemma)) {
-      throw new Error(t('“{0}”与云端的修改冲突，已保留本机内容。', word.lemma))
+    if (previous ? !current || !sameWord(current, previous) : current) {
+      throw new WordSyncConflictError(wordConflict([change], word.id, current)!)
     }
-    const saved = fromCloudWord(await this.rpc('wordforge_save_word', {
-      p_word: toCloudWord(word), p_cards: cards.map(toCloudCard), p_expected_updated_at: current?.updatedAt ?? null,
-    }))
+    const saved = await this.writeQueuedWord(change, word, current, cards)
     if (current) remote.words[index] = saved
     else remote.words.push(saved)
+  }
+  private async writeQueuedWord(change: WordChange, word: Word, current: Word | undefined, cards: StudyCard[]) {
+    try {
+      return fromCloudWord(await this.rpc('wordforge_save_word', {
+        p_word: toCloudWord(word), p_cards: current ? [] : cards.map(toCloudCard), p_expected_updated_at: current?.updatedAt ?? null,
+      }))
+    } catch (error) {
+      const cause = error instanceof Error ? error.cause as { code?: string; message?: string } | undefined : undefined
+      if (cause?.code !== '40001' && cause?.code !== '23505' && cause?.message !== 'word_not_available') throw error
+      const latest = remoteWord(change, await this.snapshot())
+      throw new WordSyncConflictError(wordConflict([change], change.word.id, latest)!)
+    }
+  }
+  async resolveWordConflict(change: WordChange, remote: Word): Promise<Word> {
+    await prepareDictionary([remote, change.word])
+    const word = { ...change.word, id: remote.id, createdAt: remote.createdAt, archivedAt: remote.archivedAt }
+    return displayWord(await this.writeQueuedWord(change, word, remote, []))
   }
   async saveWord(input: WordDraft, id?: string, expectedUpdatedAt?: string): Promise<Word> {
     const draft = validateWord(input)
