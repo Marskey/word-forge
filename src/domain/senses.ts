@@ -1,5 +1,5 @@
-import { pronunciationFor, type LookupEntry, type PersonalExample, type SourceCredit, type WordSense, type SenseField } from './content'
-import type { WordDraft } from './models'
+import { pronunciationFor, type LookupEntry, type PersonalExample, type SourceCredit, type WordSense, type SenseField } from './content.ts'
+import type { WordDraft } from './models.ts'
 
 export function senseFromEntry(entry: LookupEntry): WordSense {
   return { id: entry.id, partOfSpeech: entry.partOfSpeech, definition: entry.definition, meaningZh: entry.meaningZh,

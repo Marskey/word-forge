@@ -19,6 +19,7 @@ import SenseGroups from './SenseGroups.vue'
 import PersonalExamplesEditor from './PersonalExamplesEditor.vue'
 import WordFrequency from './WordFrequency.vue'
 import WordJsonEditor from './WordJsonEditor.vue'
+import AiDraftLink from './AiDraftLink.vue'
 import { useModalDialog } from '../composables/use-modal-dialog'
 import { parseTags, suggestedTags } from '../domain/tags'
 import { preferences, type PronunciationSource } from '../stores/preferences'
@@ -86,6 +87,7 @@ const { showModal, close } = useModalDialog(dialog)
 const first = ref<HTMLInputElement>()
 const duplicate = computed(() => store.data.words.find(w => w.lemma === normalizeLemma(lemma.value) && w.id !== props.word?.id))
 const editorSenses = computed(() => [currentSense(), ...extraSenses.value])
+const editorWord = computed(() => ({ lemma: lemma.value, phonetic: phonetic.value, tags: selectedTags.value, senses: editorSenses.value }))
 const missingContent = computed(() => editorSenses.value.flatMap((sense, index) => [
   !sense.definition.trim() ? (index ? t('词义 {0} 英文解释', index + 1) : t('英文解释')) : '',
   requiresExample(sense) ? (index ? t('词义 {0} 英文例句', index + 1) : t('英文例句')) : '',
@@ -389,7 +391,7 @@ async function save(allowIncomplete = false) {
 
 <template>
   <dialog ref="dialog" class="word-dialog" :class="{ 'word-dialog-expanded': detailsVisible && !jsonMode }" aria-labelledby="editor-title" @cancel.prevent="jsonMode ? cancelJson() : !saving && emit('close')">
-    <WordJsonEditor v-if="jsonMode" :current="{ lemma, phonetic, tags: selectedTags, senses: editorSenses }" @cancel="cancelJson" @apply="applyJson" />
+    <WordJsonEditor v-if="jsonMode" :current="editorWord" @cancel="cancelJson" @apply="applyJson" />
     <form v-else class="editor-form" @submit.prevent="save()">
       <header class="editor-header">
         <h2 id="editor-title">{{ word ? t('编辑单词') : t('添加单词') }}</h2>
@@ -402,6 +404,10 @@ async function save(allowIncomplete = false) {
           <label v-if="detailsVisible">{{ t('词性（Part of Speech）') }}<input v-model="partOfSpeech" maxlength="80" :placeholder="t('例如 verb、adjective、noun')" lang="en" /></label>
         </div>
         <p v-if="duplicate" class="error-text">{{ t('此单词已在词库中{0}，请编辑已有单词。', duplicate.archivedAt ? t('（已归档）') : '') }}</p>
+        <div class="editor-tools">
+          <button v-if="detailsVisible" type="button" class="text-link editor-lookup-again" :disabled="loading || !!duplicate" @click="lookup"><AppIcon name="search" :size="14" />{{ t('重新查词') }}</button>
+          <AiDraftLink :key="normalizeLemma(lemma)" :current="editorWord" :disabled="saving || !!duplicate || offline" @start="cancelLookup" @apply="applyJson" />
+        </div>
         <WordFrequency :lemma="normalizeLemma(lemma)" :enrichment="enrichment" />
         <HeadwordSuggestions :headwords="headwords" :disabled="loading || pronunciationLoading || saving" @select="lookupHeadword" />
         <div class="editor-pronunciation" :class="{ 'editor-field-grid': detailsVisible }">
@@ -412,9 +418,6 @@ async function save(allowIncomplete = false) {
           </div>
         </div>
         <div v-if="loading" role="status" class="lookup-status"><span class="lookup-spinner" />{{ t('正在查找释义、音标和例句…') }}</div>
-        <div class="editor-tools">
-          <button v-if="detailsVisible" type="button" class="text-link editor-lookup-again" :disabled="loading || !!duplicate" @click="lookup"><AppIcon name="search" :size="14" />{{ t('重新查词') }}</button>
-        </div>
         <div v-if="lookupError" role="alert" class="lookup-message"><span>{{ t(lookupError) }}</span><button type="button" class="text-link" :disabled="loading" @click="lookup">{{ t('重新查询') }}</button><button type="button" class="text-link" @click="manualMode">{{ t('手动填写') }}</button></div>
         <label v-if="editorSenses.length > 1" class="lookup-choice">{{ t('主要复习词义') }}<select :value="primarySenseId" :disabled="loading || saving" @change="changeEntry"><option v-for="sense in editorSenses" :key="sense.id" :value="sense.id">{{ sense.partOfSpeech }} · {{ sense.definition || sense.meaningZh || t('待填写释义') }}</option></select></label>
         <template v-if="detailsVisible">

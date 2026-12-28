@@ -78,6 +78,22 @@ MERRIAM_WEBSTER_LEARNERS_API_KEY=你的LearnersKey
 
 浏览器直接从录音来源加载文件，按 HTTP 规则缓存。无需下载代理或录音存储配置。详见 [发音规则](pronunciation.md)。
 
+## 给外部 AI 的单词草稿链接
+
+在添加或编辑单词时输入词头，点击「复制 AI 接口地址」，保持编辑窗口打开。把链接交给可信且能发送 HTTP 请求的 AI，请它先 GET 链接，再按响应中的格式 POST 到同一地址。留空词头时要另行告诉 AI 目标单词。外部服务无法访问你电脑上的 localhost，云端 AI 需要使用部署后的 HTTPS 站点。
+
+链接包含一次性随机 token，创建后 10 分钟内有效。拿到链接的人可查看目标词头、提交一份草稿。不要在日志或聊天群中公开链接。接口不提供词库、复习记录或已填表单内容。页面每隔几秒获取结果，按词义顺序填空，保留已有字段。检查词义与例句的对应关系后再保存。可点击「撤销链接」停止等待，关闭编辑器或更换单词也会尝试撤销。
+
+本地 Vite 开发和预览使用进程内临时存储，重启服务会使链接失效。Cloudflare Pages 上线前在现有 Supabase 项目执行 [草稿迁移](../supabase/migrations/202612280001_ai_word_drafts.sql)，沿用服务端 `SUPABASE_URL` 和 `SUPABASE_PUBLISHABLE_KEY`。应用回收已收到的草稿，后续创建链接时清理过期记录。
+
+下面的例子假设 `WORD_DRAFT_URL` 是为 patch 生成的链接。JSON 请求体上限为 32 KiB，字段错误可修正后重试。提交成功返回 `{"submitted":true}`，已使用、过期、撤销或词头不匹配会返回 HTTP 410。
+
+```sh
+curl -fsS "$WORD_DRAFT_URL"
+curl -fsS "$WORD_DRAFT_URL" -H 'Content-Type: application/json' \
+  --data '{"lemma":"patch","partOfSpeech":"noun","definition":"A small software update.","meaningZh":"软件补丁","exampleText":"We tested the patch.","exampleTranslation":"我们测试了补丁。"}'
+```
+
 ## Cloudflare Pages
 
 生产部署使用 Pages 项目 `word-forge` 的 `main` 分支。GitHub Actions 从项目根目录运行 Wrangler，同时发布构建好的 `dist/` 和 `functions/`。

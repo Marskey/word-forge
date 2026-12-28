@@ -1,10 +1,12 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import { handleApi, type ApiEnvironment } from './server/api.ts'
+import { handleAiDraft } from './server/ai-draft.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { cloudConfig } from './src/domain/cloud-config.ts'
 
@@ -27,14 +29,23 @@ function offlineShell(): Plugin {
 }
 
 function dictionaryApi(env: ApiEnvironment): Plugin {
+  const localDrafts = new Map()
   function install(server: { middlewares: { use: (handler: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void } }) {
     server.middlewares.use((req, res, next) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
       const localDictionaryFile = url.pathname.startsWith('/dictionary/') ? decodeURIComponent(url.pathname.slice('/dictionary/'.length)) : undefined
-      if (!['/api/dictionary', '/api/pronunciation', '/api/local-dictionary'].includes(url.pathname) && localDictionaryFile === undefined) { next(); return }
+      if (!['/api/dictionary', '/api/pronunciation', '/api/local-dictionary', '/api/ai-draft'].includes(url.pathname) && localDictionaryFile === undefined) { next(); return }
       const controller = new AbortController()
       res.on('close', () => { if (!res.writableEnded) controller.abort() })
       void (async () => {
+        if (url.pathname === '/api/ai-draft') {
+          const headers = new Headers()
+          if (req.headers.authorization) headers.set('Authorization', req.headers.authorization)
+          if (req.headers['content-type']) headers.set('Content-Type', req.headers['content-type'])
+          const init = { method: req.method, headers, signal: controller.signal, duplex: 'half',
+            body: req.method === 'POST' ? Readable.toWeb(req) as ReadableStream<Uint8Array> : undefined }
+          return handleAiDraft(new Request(url, init), { ...env, localDrafts })
+        }
         const target = localDictionaryFile === undefined ? url : new URL(`/api/local-dictionary?file=${encodeURIComponent(localDictionaryFile)}`, url)
         const request = new Request(target, { method: req.method, signal: controller.signal,
           headers: req.headers.authorization ? { Authorization: req.headers.authorization } : {} })

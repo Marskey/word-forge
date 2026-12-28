@@ -1,8 +1,8 @@
-import type { CardType, ReviewEvent, Snapshot, StudyCard, WordDraft } from './models'
-import type { WordEnrichment } from './content'
-import { validateSenses } from './senses'
-import { validateWordForms } from './word-forms'
-import { validateWordFrequency } from './word-frequency'
+import type { CardType, ReviewEvent, Snapshot, StudyCard, WordDraft } from './models.ts'
+import type { WordEnrichment } from './content.ts'
+import { validateSenses } from './senses.ts'
+import { validateWordForms } from './word-forms.ts'
+import { validateWordFrequency } from './word-frequency.ts'
 
 export function normalizeLemma(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, ' ')

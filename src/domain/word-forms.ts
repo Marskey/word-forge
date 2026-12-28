@@ -1,4 +1,4 @@
-import type { DictionaryWordForm } from './content'
+import type { DictionaryWordForm } from './content.ts'
 
 export function validateWordForms(value: unknown): DictionaryWordForm[] {
   if (!Array.isArray(value) || value.length > 40) throw new Error('词形数据无效或过多。')

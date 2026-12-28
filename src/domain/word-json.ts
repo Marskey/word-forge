@@ -1,7 +1,7 @@
-import type { WordSense } from './content'
-import { normalizeLemma, validateWord } from './learning'
-import { senseTextFields } from './senses'
-import { parseTags } from './tags'
+import type { WordSense } from './content.ts'
+import { normalizeLemma, validateWord } from './learning.ts'
+import { senseTextFields } from './senses.ts'
+import { parseTags } from './tags.ts'
 
 export interface EditorWord {
   lemma: string
@@ -97,4 +97,26 @@ export function parseWordJson(input: string, current: EditorWord): EditorWord {
   const draft = validateWord({ lemma, phonetic, tags, senses, definition: primary.definition, meaningZh: primary.meaningZh,
     exampleText: primary.exampleText, exampleTranslation: primary.exampleTranslation })
   return { lemma, phonetic: draft.phonetic, tags: draft.tags, senses: draft.senses! }
+}
+
+// External submissions can only fill gaps. Merge against the live form, including
+// edits made while waiting, and never accept IDs or source metadata from a link.
+export function completeWordJson(input: string, current: EditorWord): EditorWord {
+  const incoming = parseWordJson(input, { lemma: '', phonetic: '', tags: [], senses: [] })
+  const lemma = normalizeLemma(current.lemma)
+  if (lemma && incoming.lemma !== lemma) throw new Error('单词已更改，请重新复制链接。')
+  const senses = current.senses.slice()
+  for (const [index, sense] of incoming.senses.entries()) {
+    const existing = senses[index]
+    if (!existing) { senses.push(sense); continue }
+    const missing: Record<string, unknown> = {}
+    for (const key of ['partOfSpeech', ...senseTextFields] as const) {
+      if (!existing[key].trim() && sense[key]) missing[key] = sense[key]
+    }
+    if (existing.exampleText && existing.exampleText !== sense.exampleText) delete missing.exampleTranslation
+    if (!existing.personalExamples?.length && sense.personalExamples) missing.personalExamples = sense.personalExamples
+    senses[index] = readSense(missing, `senses[${index}]`, existing)
+  }
+  return { lemma: incoming.lemma, tags: current.tags.length ? current.tags : incoming.tags, senses,
+    phonetic: current.phonetic || current.senses[0]?.pronunciation ? current.phonetic : incoming.phonetic }
 }
