@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { t } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Braces } from '@lucide/vue'
 import type { Word } from '../domain/models'
+import type { EditorWord } from '../domain/word-json'
 import type { ContentField, HeadwordSuggestion, LookupEntry, LookupResult, LookupSnapshot, PersonalExample, WordEnrichment, PronunciationChoice, WordSense } from '../domain/content'
 import { phoneticLabel, pronunciationFor } from '../domain/content'
 import { normalizeLemma } from '../domain/learning'
@@ -16,6 +18,7 @@ import { hasExample, senseFromEntry, sensesFor, senseTextFields, withPrimarySens
 import SenseGroups from './SenseGroups.vue'
 import PersonalExamplesEditor from './PersonalExamplesEditor.vue'
 import WordFrequency from './WordFrequency.vue'
+import WordJsonEditor from './WordJsonEditor.vue'
 import { useModalDialog } from '../composables/use-modal-dialog'
 import { parseTags, suggestedTags } from '../domain/tags'
 import { preferences, type PronunciationSource } from '../stores/preferences'
@@ -60,6 +63,8 @@ if (props.word) for (const field of Object.keys(fields) as ContentField[]) {
 // Looking up meanings must not replace it just because transcription is empty.
 if (props.word?.enrichment?.pronunciation) dirty.add('phonetic')
 const manual = ref(false)
+const jsonMode = ref(false)
+const jsonButton = ref<HTMLButtonElement>()
 const composing = ref(false)
 const error = ref('')
 const lookupError = ref('')
@@ -277,6 +282,44 @@ function manualMode() {
   headwords.value = []
 }
 
+function openJson() {
+  cancelLookup()
+  jsonMode.value = true
+}
+
+async function cancelJson() {
+  jsonMode.value = false
+  await nextTick()
+  jsonButton.value?.focus()
+}
+
+async function applyJson(word: EditorWord) {
+  manualMode()
+  error.value = ''
+  lemma.value = word.lemma
+  // Let the lemma watcher clear the old dictionary data before filling new senses.
+  await nextTick()
+  const primary = word.senses[0]!
+  primarySenseId.value = primary.id
+  primaryChosen.value = primary.isPrimary === true
+  partOfSpeech.value = primary.partOfSpeech
+  personalExamples.value = primary.personalExamples ?? []
+  extraSenses.value = word.senses.slice(1)
+  for (const field of senseTextFields) {
+    if (fields[field].value === primary[field]) continue
+    fields[field].value = primary[field]
+    edited(field)
+  }
+  if (phonetic.value !== word.phonetic) {
+    phonetic.value = word.phonetic
+    edited('phonetic')
+  }
+  tags.value = word.tags.join(', ')
+  jsonMode.value = false
+  await nextTick()
+  first.value?.focus()
+}
+
 watch(lemma, (value, oldValue) => {
   if (normalizeLemma(value) === normalizeLemma(oldValue)) return
   cancelLookup()
@@ -345,10 +388,12 @@ async function save(allowIncomplete = false) {
 </script>
 
 <template>
-  <dialog ref="dialog" class="word-dialog" :class="{ 'word-dialog-expanded': detailsVisible }" aria-labelledby="editor-title" @cancel.prevent="!saving && emit('close')">
-    <form class="editor-form" @submit.prevent="save()">
+  <dialog ref="dialog" class="word-dialog" :class="{ 'word-dialog-expanded': detailsVisible && !jsonMode }" aria-labelledby="editor-title" @cancel.prevent="jsonMode ? cancelJson() : !saving && emit('close')">
+    <WordJsonEditor v-if="jsonMode" :current="{ lemma, phonetic, tags: selectedTags, senses: editorSenses }" @cancel="cancelJson" @apply="applyJson" />
+    <form v-else class="editor-form" @submit.prevent="save()">
       <header class="editor-header">
         <h2 id="editor-title">{{ word ? t('编辑单词') : t('添加单词') }}</h2>
+        <button ref="jsonButton" type="button" class="text-link ml-auto" :disabled="saving" @click="openJson"><Braces :size="16" aria-hidden="true" />JSON</button>
         <button type="button" class="icon-btn" :aria-label="t('关闭')" :disabled="saving" @click="emit('close')"><AppIcon name="close" /></button>
       </header>
       <div class="editor-body">
