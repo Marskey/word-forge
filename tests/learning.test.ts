@@ -35,6 +35,9 @@ describe('word validation', () => {
   it('allows a word without a meaning while it is waiting for completion', () => {
     expect(validateWord({ ...draft, meaningZh: ' ' })).toMatchObject({ lemma: 'meditate', meaningZh: '' })
   })
+  it.each(['run into somebody', 'off all the people'])('accepts an English phrase as a lemma: %s', lemma => {
+    expect(validateWord({ ...draft, lemma })).toMatchObject({ lemma })
+  })
   it('rejects invalid lemma', () => {
     expect(() => validateWord({ ...draft, lemma: '冥想' })).toThrow('英文')
     expect(() => validateWord({ ...draft, lemma: '' })).toThrow('英文')

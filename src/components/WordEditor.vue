@@ -353,7 +353,7 @@ async function save(allowIncomplete = false) {
       </header>
       <div class="editor-body">
         <div class="editor-word-fields" :class="{ 'editor-field-grid': detailsVisible }">
-          <label class="editor-word-field">{{ t('英文单词') }} <span class="required">*</span><input ref="first" v-model="lemma" required maxlength="100" autocomplete="off" autocapitalize="none" autocorrect="off" :spellcheck="false" :placeholder="t('例如 meditate，输入后自动查词')" lang="en" @compositionstart="composing = true; cancelLookup()" @compositionend="composing = false" @keydown.enter.prevent="!composing && (detailsVisible ? save() : lookup())" /></label>
+          <label class="editor-word-field">{{ t('英文单词或短语') }} <span class="required">*</span><input ref="first" v-model="lemma" required maxlength="100" autocomplete="off" autocapitalize="none" autocorrect="off" :spellcheck="false" :placeholder="t('例如 run into somebody，输入后自动查词')" lang="en" @compositionstart="composing = true; cancelLookup()" @compositionend="composing = false" @keydown.enter.prevent="!composing && (detailsVisible ? save() : lookup())" /></label>
           <label v-if="detailsVisible">{{ t('词性（Part of Speech）') }}<input v-model="partOfSpeech" maxlength="80" :placeholder="t('例如 verb、adjective、noun')" lang="en" /></label>
         </div>
         <p v-if="duplicate" class="error-text">{{ t('此单词已在词库中{0}，请编辑已有单词。', duplicate.archivedAt ? t('（已归档）') : '') }}</p>
