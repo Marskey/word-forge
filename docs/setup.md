@@ -10,7 +10,7 @@
 npm run dictionary:export -- "$HOME/Downloads/Merriam-Webster-Android-5.7.0"
 ```
 
-开发和预览服务从 `.local-data/merriam-webster/` 读取数据。该目录已忽略，不进入 Git、`public` 或 `dist`。在 HTTPS 或 localhost 登录后，打开“数据与设置 → Merriam-Webster → 下载词典”。未下载时按需获取。下载完成后，当前浏览器可在已加载页面离线点词。词库保存在本站 IndexedDB，同一浏览器配置下各账号共用，不含私人学习记录。浏览器清理网站数据后需要重新下载。
+开发服务默认从 `.local-data/merriam-webster/` 读取数据。该目录已忽略，不进入 Git、`public` 或 `dist`。预览和正式版默认从 GitHub 下载。在 HTTPS 或 localhost 登录后，打开“数据与设置 → Merriam-Webster → 下载词典”。未下载时按需获取。下载完成后，当前浏览器可在已加载页面离线点词。词库保存在本站 IndexedDB，同一浏览器配置下各账号共用，不含私人学习记录。浏览器清理网站数据后需要重新下载。
 
 ### 补充中文释义
 
@@ -27,12 +27,12 @@ npm run dictionary:export -- "$source_db" --translations .local-data/mw-zh.sqlit
 
 独立的 `.local-data/mw-zh.sqlite` 保存译文和对应原文。导出时仅为编号、词头、词性和英文释义都匹配的义项添加中文。原始数据库不变，省略 `--translations` 会导出纯英文包。已安装纯英文包的设备在联网时按需读取双语分片，可在设置中点击“更新词典”用于离线查词。查词时无需调用翻译服务，本地词库不改写已收藏的单词。
 
-### Cloudflare Pages 静态词典
+### GitHub 词典下载
 
-1. 确认有权向目标用户提供这份词典。Android 数据提取结果不附带再分发授权。词典分片会随 Pages 构建发布到 `public/dictionary/`，因此 Git 仓库和 Pages 项目必须按你的授权范围管理。
-2. `manifest.json` 和清单引用的 64 个 `.gz` 分片会被复制到 `dist/dictionary/`。GitHub Actions 发布 Pages 时会一并上传，不需要 R2、R2 订阅或额外绑定。
-3. Pages Function `functions/dictionary/[file].ts` 会在静态文件前验证登录令牌。浏览器请求使用 `/dictionary/manifest.json` 和 `/dictionary/<sha256>.gz`，未登录返回 401，文件名不符合清单格式返回 400。
-4. 升级词典时替换 `public/dictionary/` 中的清单和分片后重新构建部署。分片按 SHA-256 命名，客户端下载后会校验内容，完整下载完成才切换清单。旧客户端继续使用已保存的 IndexedDB 分片。
+1. 公开仓库里的词典文件可以匿名下载。确认有权公开分发这些内容，Android 数据提取结果不附带再分发授权。
+2. 清单和压缩分片保留在 GitHub 的 `public/dictionary/`。构建排除此目录，部署前检查 `dist/dictionary` 不存在。Cloudflare Pages 只分发应用及其他静态资源。
+3. GitHub Actions 用 `VITE_DICTIONARY_BASE_URL` 指向本次提交的 `https://raw.githubusercontent.com/<owner>/<repo>/<commit>/public/dictionary`。手动构建默认使用 Marskey/word-forge 的 main 分支。浏览器匿名请求清单和分片，不发送登录令牌。GitHub 不可用时可稍后继续下载，已下载的分片仍保留在本地。
+4. 更新时将 `manifest.json` 及其引用的全部 `.gz` 文件一起提交。客户端下载后按 SHA-256 校验每个分片，完整下载后才切换清单。原站点的 IndexedDB 缓存键保持不变。
 
 ## 自动查词（需要登录）
 

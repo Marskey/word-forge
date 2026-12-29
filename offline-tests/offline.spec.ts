@@ -8,13 +8,24 @@ test('restart, add a word and review offline, then sync once', async ({ page, co
   await cloud.install(page)
   const generated: string[] = []
   page.on('request', req => { if (/learning-content|deepseek/i.test(req.url())) generated.push(req.url()) })
+  const base = 'https://raw.githubusercontent.com/Marskey/word-forge/main/public/dictionary/'
+  const downloads = new Set<string>()
+  page.on('request', req => {
+    if (!req.url().includes('/dictionary/')) return
+    expect(req.url().startsWith(base)).toBe(true)
+    expect(req.headers().authorization).toBeUndefined()
+    expect(req.headers().referer).toBeUndefined()
+    downloads.add(req.url().slice(base.length))
+  })
   await serveDictionary(page, { meditate: [['pos', 'verb'], ['dt', 'To think quietly.', '冥想'], ['vi', 'I meditate every morning.']] })
+  await page.route('**/dictionary/*.gz', route => route.abort('connectionreset'), { times: 1 })
   await login(page)
   await page.evaluate(async () => { await navigator.serviceWorker.ready })
   await page.goto('/settings')
   const dictionary = page.getByRole('region', { name: 'Merriam-Webster' })
   await dictionary.getByRole('button', { name: '下载词典' }).click()
   await expect(dictionary.getByText('已下载，可离线查词')).toBeVisible()
+  expect([...downloads]).toEqual(['manifest.json', expect.stringMatching(/^[a-f0-9]{64}\.gz$/)])
   await page.route('**/api/**', route => route.abort())
   await context.setOffline(true)
   const response = await page.goto('/words')

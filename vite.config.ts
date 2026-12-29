@@ -1,6 +1,6 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { cp, readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
@@ -16,6 +16,9 @@ function offlineShell(): Plugin {
     apply: 'build',
     async writeBundle(options, bundle) {
       const directory = options.dir ?? 'dist'
+      // GitHub serves dictionary files directly. Keep them out of the Pages upload.
+      const dictionary = resolve('public/dictionary')
+      await cp(resolve('public'), directory, { recursive: true, filter: path => path !== dictionary })
       const worker = await readFile('scripts/offline-worker.js', 'utf8')
       const files = [...Object.keys(bundle).filter(path => path.startsWith('assets/')), 'index.html', 'favicon.svg',
         'manifest.webmanifest', 'data/oxford-5000.json', 'data/oxford-5000-examples.json'].sort()
@@ -83,6 +86,6 @@ export default defineConfig(({ mode }) => {
       SUPABASE_URL: serverCloud.SUPABASE_URL?.trim() || cloud.VITE_SUPABASE_URL,
       SUPABASE_PUBLISHABLE_KEY: serverCloud.SUPABASE_PUBLISHABLE_KEY?.trim() || cloud.VITE_SUPABASE_PUBLISHABLE_KEY })],
     server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.local-data/**'] } },
-    build: { target: 'es2022' },
+    build: { target: 'es2022', copyPublicDir: false },
   }
 })

@@ -27,9 +27,11 @@ function addsTranslations(latest: Manifest, installed: Manifest) {
 }
 
 const storageName = 'wordforge:merriam-webster-v1'
-const url = (file: string) => `/dictionary/${file}`
-const manifestUrl = url('manifest.json')
+// Keep the IndexedDB key independent of the download host and build revision.
+const manifestUrl = '/dictionary/manifest.json'
 const legacyManifestUrl = '/api/local-dictionary?file=manifest.json'
+const downloadBase = import.meta.env.VITE_DICTIONARY_BASE_URL?.trim().replace(/\/+$/, '') ||
+  (import.meta.env.PROD ? 'https://raw.githubusercontent.com/Marskey/word-forge/main/public/dictionary' : '')
 const memory = new Map<string, Shard>()
 let manifest: Manifest | undefined
 let generation = 0
@@ -55,15 +57,23 @@ function bucket(key: string, count: number) {
   return hash % count
 }
 
-async function fetchFile(path: string, signal?: AbortSignal) {
+async function fetchFile(file: string, signal?: AbortSignal) {
+  signal?.throwIfAborted()
   if (navigator.onLine === false) throw new Error('本地词典暂不可用，请重试。')
   const timeout = AbortSignal.timeout(30_000)
-  const response = await accountFetch(path, { signal: signal ? AbortSignal.any([timeout, signal]) : timeout })
+  const requestSignal = signal ? AbortSignal.any([timeout, signal]) : timeout
+  // Only the same-origin development endpoint accepts a Supabase token.
+  const response = downloadBase
+    ? await fetch(`${downloadBase}/${file}`, {
+      signal: requestSignal, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
+    })
+    : await accountFetch(`/dictionary/${file}`, { signal: requestSignal })
   if (!response.ok) throw new Error('本地词典暂不可用，请重试。')
   return response
 }
 
-async function readManifest(response: Response): Promise<Manifest> {
+async function fetchManifest(signal?: AbortSignal): Promise<Manifest> {
+  const response = await fetchFile('manifest.json', signal)
   const data = await response.json()
   if (data?.format !== 1 || !Array.isArray(data.shards) || !data.shards.length || data.shards.length > 256 ||
     !data.shards.every((s: unknown) => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s)) ||
@@ -73,11 +83,22 @@ async function readManifest(response: Response): Promise<Manifest> {
   return data
 }
 
-async function verifiedBytes(response: Response, digest: string) {
+async function fetchShard(digest: string, signal?: AbortSignal) {
+  const response = await fetchFile(digest + '.gz', signal)
   const bytes = await response.arrayBuffer()
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
   if (Array.from(hash, n => n.toString(16).padStart(2, '0')).join('') !== digest) throw new Error('本地词典分片无效。')
   return bytes
+}
+
+async function downloadShard(digest: string) {
+  try { return await fetchShard(digest) }
+  catch (error) {
+    // Retry a dropped connection or timeout once, never a failed integrity check.
+    if (!downloadBase || navigator.onLine === false ||
+      !(error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError'))) throw error
+    return fetchShard(digest)
+  }
 }
 
 let database: Promise<IDBDatabase> | undefined
@@ -117,12 +138,12 @@ async function installedManifest(): Promise<Manifest | undefined> {
 async function loadManifest(signal?: AbortSignal) {
   const current = generation
   const installed = await installedManifest()
-  let data = installed ?? await readManifest(await fetchFile(manifestUrl, signal))
+  let data = installed ?? await fetchManifest(signal)
   if (installed && !installed.translatedExamples && navigator.onLine !== false) {
     // Use the bilingual edition on demand without replacing the complete offline pack.
     try {
       const timeout = AbortSignal.timeout(3000)
-      const latest = await readManifest(await fetchFile(manifestUrl, signal ? AbortSignal.any([signal, timeout]) : timeout))
+      const latest = await fetchManifest(signal ? AbortSignal.any([signal, timeout]) : timeout)
       if (addsTranslations(latest, installed)) data = latest
     } catch { signal?.throwIfAborted() }
   }
@@ -136,10 +157,9 @@ async function loadShard(data: Manifest, key: string, signal?: AbortSignal, cach
   const loaded = memory.get(digest)
   if (loaded) return loaded
   const current = generation
-  const path = url(digest + '.gz')
   const local = await cached<ArrayBuffer>(digest)
   if (!local && cachedOnly) throw new Error('本地词典暂不可用，请重试。')
-  const bytes = local ?? await verifiedBytes(await fetchFile(path, signal), digest)
+  const bytes = local ?? await fetchShard(digest, signal)
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
   const shard = await new Response(stream).json()
   signal?.throwIfAborted()
@@ -230,15 +250,14 @@ export async function downloadDictionary(onProgress: (done: number, total: numbe
   if (busy) throw new Error('词典正在处理中。')
   busy = true
   try {
-    const data = manifest ?? await readManifest(await fetchFile(manifestUrl))
+    const data = manifest ?? await fetchManifest()
     const saved = new Set(await files('readonly', store => store.getAllKeys()))
     let done = 0
     onProgress(0, data.shards.length)
     for (let index = 0; index < data.shards.length; index += 4) {
       const results = await Promise.allSettled(data.shards.slice(index, index + 4).map(async digest => {
-        const path = url(digest + '.gz')
         if (!saved.has(digest)) {
-          const bytes = await verifiedBytes(await fetchFile(path), digest)
+          const bytes = await downloadShard(digest)
           await files('readwrite', store => store.put(bytes, digest))
         }
         onProgress(++done, data.shards.length)

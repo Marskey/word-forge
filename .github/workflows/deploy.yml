@@ -28,10 +28,12 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_DICTIONARY_BASE_URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/public/dictionary
         run: |
           : "${VITE_SUPABASE_URL:?Set the VITE_SUPABASE_URL repository variable}"
           : "${VITE_SUPABASE_PUBLISHABLE_KEY:?Set the VITE_SUPABASE_PUBLISHABLE_KEY repository variable}"
           npm run build
+          test ! -e dist/dictionary
       - name: Deploy Pages and Functions
         shell: bash
         env:
