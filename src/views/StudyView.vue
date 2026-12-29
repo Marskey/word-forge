@@ -45,6 +45,7 @@ const playing = ref(false)
 const heard = ref(false)
 const rate = ref(1)
 const input = ref<HTMLInputElement>()
+const verdict = ref<HTMLElement>()
 const firstAction = ref<HTMLButtonElement>()
 const reviewedAt = ref('')
 const responseMs = ref(0)
@@ -191,11 +192,16 @@ function reveal(giveUp = false) {
   }
   reviewedAt.value = new Date().toISOString()
   responseMs.value = Math.max(0, Math.round(performance.now() - startedAt))
-  // Dismiss the mobile keyboard before removing its focused input. Keep the
-  // reading position when moving keyboard focus to the rating controls.
+  // Dismiss the mobile keyboard before removing its focused input.
   input.value?.blur()
   revealed.value = true
-  void nextTick(() => { firstAction.value?.focus({ preventScroll: true }) })
+  void nextTick(() => {
+    firstAction.value?.focus({ preventScroll: true })
+    // A multi-sense prompt can leave the verdict above the viewport.
+    if (verdict.value && verdict.value.getBoundingClientRect().top < (window.visualViewport?.offsetTop ?? 0)) {
+      window.scrollTo({ left: 0, top: 0, behavior: 'instant' })
+    }
+  })
 }
 
 async function play() {
@@ -321,7 +327,7 @@ watch(() => store.now, () => {
       <p v-if="audioInfo.warning" role="status" class="audio-fallback-note">{{ t(audioInfo.warning) }}</p>
       <p v-if="audioError" class="alert alert-error" role="alert">{{ t(audioError) }}</p>
       <div v-if="revealed" class="answer-content" aria-live="polite">
-        <div v-if="current.card.cardType !== 'recognition'" class="answer-verdict" :class="correct ? 'correct' : 'incorrect'">
+        <div v-if="current.card.cardType !== 'recognition'" ref="verdict" class="answer-verdict" :class="correct ? 'correct' : 'incorrect'">
           <AppIcon :name="correct ? 'check' : 'close'" :size="19" />{{ correct ? t('拼写正确，做得好！') : forgotten ? t('想不起来，先看答案再巩固。') : t('这次还没拼对，没关系，再巩固一次。') }}
           <span v-if="answerDiff" class="original-answer">{{ t('你的答案：') }}<SpellingDiff :parts="answerDiff" /></span>
         </div>

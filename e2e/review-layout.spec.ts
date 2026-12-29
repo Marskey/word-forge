@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures'
 import type { Page } from '@playwright/test'
+import type { Snapshot } from '../src/domain/models'
 
 async function seedLongWord(page: Page) {
   await page.goto('/')
@@ -56,6 +57,40 @@ for (const submit of ['enter', 'button'] as const) test(`a long review answer su
   await page.screenshot({ path: testInfo.outputPath(`review-bottom-${submit}-${testInfo.project.name}.png`) })
   await page.getByRole('button', { name: /Good/ }).click()
   await expect(page.getByText('已保存 1 次复习')).toBeVisible()
+})
+
+for (const submit of ['button', 'enter'] as const) test(`mixed review shows the spelling verdict at the top after submitting a long prompt by ${submit}`, async ({ page }, testInfo) => {
+  await seedLongWord(page)
+  await page.evaluate(async () => {
+    const path = '/src/adapters/database.ts'
+    const { repository } = await import(/* @vite-ignore */ path)
+    const snapshot: Snapshot = await repository.snapshot()
+    const word = snapshot.words[0]!
+    word.senses = ['时间副词', '地点副词', '方式副词', '程度副词'].map(meaningZh => ({
+      id: meaningZh, meaningZh, partOfSpeech: 'noun', definition: word.definition,
+      exampleText: word.exampleText, exampleTranslation: word.exampleTranslation, sources: {},
+    }))
+    // Only spelling is due in this mixed round.
+    for (const card of snapshot.cards) {
+      if (card.cardType === 'spelling') continue
+      card.dueAt = new Date(Date.now() + 86400000).toISOString()
+      card.fsrsState.dueAt = card.dueAt
+    }
+    await repository.replaceSnapshot(snapshot)
+  })
+  await page.goto('/study?start=all')
+  const input = page.getByLabel('英文拼写', { exact: true })
+  await input.fill(submit === 'button' ? 'adverb' : 'advrb')
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0)
+  const check = page.getByRole('button', { name: '检查拼写' })
+  if (submit === 'enter') await input.press('Enter')
+  else if (testInfo.project.use.isMobile) await check.tap()
+  else await check.click()
+  const verdict = page.locator(submit === 'button' ? '.answer-verdict.correct' : '.answer-verdict.incorrect')
+  await expect(verdict).toBeInViewport({ ratio: 1 })
+  await expect(page.locator('.correct-spelling')).toBeInViewport({ ratio: 1 })
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0)
 })
 
 test('the completed review result returns to the top after the final rating', async ({ page }) => {
