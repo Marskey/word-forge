@@ -41,7 +41,7 @@ export const useLibrary = defineStore('library', () => {
   let backend: LibraryRepository = repository
   let cache: LocalRepository | undefined
   let scope = 'local', generation = 0, refreshSequence = 0
-  let refreshing: { sequence: number; task: Promise<void> } | undefined
+  let refreshing: { sequence: number; reviewsOnly: boolean; task: Promise<void> } | undefined
 
   function selectScope() {
     if (scope === account.scope) return
@@ -66,27 +66,49 @@ export const useLibrary = defineStore('library', () => {
       if (!manual || syncing.value) return
       conflict.value = null; conflictDeferred.value = false; conflictError.value = ''
     }
-    if (refreshing?.sequence === refreshSequence) return refreshing.task
+    return scheduleSync(false)
+  }
+
+  async function scheduleSync(reviewsOnly: boolean) {
+    if (refreshing?.sequence === refreshSequence && (reviewsOnly || !refreshing.reviewsOnly)) return refreshing.task
     const sequence = ++refreshSequence
     // A local save invalidates older snapshots, but an outstanding RPC can still commit.
     const previous = refreshing?.task
+    // Keep the automatic retry timer idle while the next upload waits its turn.
+    syncing.value = cloud.value && navigator.onLine
     const task = (async () => {
       await previous?.catch(() => undefined)
-      if (sequence === refreshSequence) await synchronize(sequence)
+      if (sequence === refreshSequence) await synchronize(sequence, reviewsOnly)
     })()
-    refreshing = { sequence, task }
+    refreshing = { sequence, reviewsOnly, task }
     try { await task } finally { if (refreshing?.task === task) refreshing = undefined }
   }
 
-  async function synchronize(sequence: number) {
+  async function synchronize(sequence: number, reviewsOnly: boolean) {
     const current = generation, source = backend, localCache = cache
     const active = () => generation === current && refreshSequence === sequence
-    syncing.value = cloud.value && navigator.onLine
     let changes: Awaited<ReturnType<LocalRepository['pendingChanges']>> = []
     try {
       changes = await localCache?.pendingChanges() ?? []
       if (!active()) return
       pending.value = changes.length
+      // submit_review checks both event ID and card version. A review-only queue
+      // needs no full library download before or after each grade.
+      if (reviewsOnly && localCache && source instanceof CloudRepository && changes.every(change => change.type === 'review')) {
+        for (const change of changes) {
+          if (!active() || !navigator.onLine) return
+          await source.review(change.input, change)
+          // Another grade may supersede this sync while the RPC is in flight.
+          // Acknowledge the successful upload before the next sync reads the queue.
+          if (generation !== current) return
+          await localCache.acknowledge(change.key)
+          if (!active()) return
+          pending.value--
+        }
+        lastSyncedAt.value = new Date().toISOString()
+        syncError.value = ''
+        return
+      }
       if (localCache && (!ready.value || changes.length || !navigator.onLine)) {
         const snapshot = await localCache.snapshot()
         if (!active()) return
@@ -161,11 +183,12 @@ export const useLibrary = defineStore('library', () => {
     } finally { if (active()) syncing.value = false }
   }
 
-  async function mutate<T>(work: (source: LibraryRepository) => Promise<T>, apply?: (result: T) => void, queueable?: 'word' | 'review' | 'delete'): Promise<T> {
+  async function mutate<T>(work: (source: LibraryRepository) => Promise<T>, apply?: (result: T) => void, queueable?: 'word' | 'review' | 'mixed-review' | 'delete'): Promise<T> {
     await account.initialize(); selectScope()
     if (!account.user) throw new Error('请先登录后使用此功能。')
     if (saving.value) throw new Error('正在保存，请稍候。')
-    const local = !navigator.onLine || pending.value > 0 || (queueable === 'word' && !(backend instanceof LocalRepository)) ? cache : undefined
+    const localFirst = (queueable === 'word' || queueable === 'mixed-review') && !(backend instanceof LocalRepository)
+    const local = !navigator.onLine || pending.value > 0 || localFirst ? cache : undefined
     if (local && !queueable) throw new Error(navigator.onLine ? '请在同步完成后再执行此操作。' : '当前离线，此操作需要联网。')
     const current = generation, source = local ?? backend
     saving.value = true
@@ -175,6 +198,13 @@ export const useLibrary = defineStore('library', () => {
       if (generation !== current) throw new Error('账号已切换，请在当前账号重新打开页面。')
       savedAt.value = new Date().toISOString()
       if (local) {
+        if (queueable === 'mixed-review' && apply) {
+          // The local transaction has already committed the event, schedule and queue entry.
+          apply(result)
+          pending.value++
+          if (navigator.onLine && !conflict.value) void scheduleSync(true).catch(() => undefined)
+          return result
+        }
         // A refused cancellation must not interrupt an upload already in progress.
         if (queueable === 'delete') { refreshSequence++; syncing.value = false }
         const snapshot = await local.snapshot()
@@ -203,7 +233,7 @@ export const useLibrary = defineStore('library', () => {
   const saveWord = (draft: WordDraft, id?: string, updatedAt?: string) => mutate(source => source.saveWord(draft, id, updatedAt), undefined, 'word')
   const archiveWord = (id: string, archived: boolean) => mutate(source => source.archiveWord(id, archived))
   const deleteWord = (id: string) => mutate(source => source.deleteWord(id), undefined, 'delete')
-  async function review(input: ReviewInput, item: ReviewCard) {
+  async function review(input: ReviewInput, item: ReviewCard, mixed = false) {
     const scopeGeneration = generation
     const { card } = item
     const result = await mutate(async source => {
@@ -220,7 +250,7 @@ export const useLibrary = defineStore('library', () => {
       if (snapshot.cards[index]!.version < updated.version) snapshot.cards[index] = updated
       if (!snapshot.events.some(e => e.id === event.id)) snapshot.events.push(event)
       now.value = new Date()
-    }, 'review')
+    }, mixed ? 'mixed-review' : 'review')
     return result.card
   }
   const restore = (value: ImportData) => mutate(source => importData(value, source))

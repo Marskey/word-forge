@@ -106,6 +106,79 @@ test('a lost review response can be retried without duplicating an event or sche
   expect(cloud.state('one@example.com').cards.find(c => c.card_type === 'spelling')?.version).toBe(1)
 })
 
+test('mixed review saves consecutive grades locally while the first upload is blocked', async ({ page }) => {
+  const cloud = cloudFixture(); await cloud.install(page); await login(page); await addWord(page)
+  await expect(page.locator('.save-status')).toContainText('云端已同步')
+  await page.addInitScript(() => {
+    localStorage.setItem('wordforge-preferences-v1', JSON.stringify({ audioMode: 'tts' }))
+    Object.defineProperty(window, 'speechSynthesis', { value: {
+      cancel() {}, resume() {}, getVoices: () => [],
+      speak(utterance: SpeechSynthesisUtterance) { setTimeout(() => utterance.onend?.(new Event('end') as SpeechSynthesisEvent), 1) },
+    } })
+  })
+  await page.goto('/study?start=all')
+  await page.getByRole('button', { name: '播放听写发音' }).click()
+  await page.getByLabel('英文拼写', { exact: true }).fill('meditate')
+  await page.getByRole('button', { name: '检查拼写' }).click()
+  const requests: string[] = []
+  let releaseUpload = () => {}
+  const blocked = new Promise<void>(resolve => { releaseUpload = resolve })
+  await page.route('**/rest/v1/rpc/*', async route => {
+    const req = route.request()
+    if (req.method() === 'POST') {
+      const name = new URL(req.url()).pathname.split('/').at(-1)!
+      requests.push(name)
+      if (name === 'submit_review') await blocked
+    }
+    await route.fallback()
+  })
+  const state = cloud.state('one@example.com')
+  try {
+    await page.getByRole('button', { name: 'Good' }).click()
+    await expect(page.locator('.review-progress')).toContainText('2 / 2')
+    await page.getByRole('button', { name: '揭晓释义' }).click()
+    await page.getByRole('button', { name: 'Good' }).click()
+    await expect(page.getByText('已保存 2 次复习')).toBeVisible()
+    await expect.poll(() => requests).toEqual(['submit_review'])
+    expect(state.events).toHaveLength(0)
+  } finally { releaseUpload() }
+  await expect(page.locator('.save-status')).toContainText('云端已同步')
+  expect(state.events.map(event => event.mode)).toEqual(['listening', 'recognition'])
+  expect(requests).toEqual(['submit_review', 'submit_review'])
+})
+
+for (const lost of ['request', 'response']) test(`mixed grades survive a lost ${lost} and sync once after reopening`, async ({ page }) => {
+  const cloud = cloudFixture(); await cloud.install(page); await login(page); await addWord(page)
+  await expect(page.locator('.save-status')).toContainText('云端已同步')
+  await page.goto('/study?start=all')
+  await page.getByRole('button', { name: /跳过此卡片/ }).click()
+  await page.getByRole('button', { name: '揭晓释义' }).click()
+  const state = cloud.state('one@example.com')
+  const uploads: string[] = []
+  let interrupted = true
+  cloud.controls.loseReviewResponse = lost === 'response'
+  await page.route('**/rest/v1/rpc/submit_review', async route => {
+    if (route.request().method() === 'POST') {
+      uploads.push(route.request().postDataJSON().p_event.id)
+      if (interrupted && lost === 'request') return route.abort()
+    }
+    await route.fallback()
+  })
+  cloud.controls.failSnapshots = true
+  await page.getByRole('button', { name: 'Good' }).click()
+  await expect(page.getByText(/已保存 1 次复习/)).toBeVisible()
+  await expect(page.locator('.save-status')).toContainText('待同步 1 条')
+  await expect(page.getByRole('alert')).toBeVisible()
+  expect(state.events).toHaveLength(lost === 'request' ? 0 : 1)
+  interrupted = false
+  cloud.controls.failSnapshots = false
+  await page.goto('/')
+  await expect(page.locator('.save-status')).toContainText('云端已同步')
+  expect(state.events).toHaveLength(1)
+  expect(state.events[0]!.id).toBe(uploads[0])
+  expect(state.cards.find(card => card.card_type === 'recognition')?.version).toBe(1)
+})
+
 test('finishing a review only waits for the rating to be saved', async ({ page }) => {
   const cloud = cloudFixture(); await cloud.install(page); await login(page); await addWord(page); await spellingAnswer(page)
   let releaseSnapshot = () => {}
@@ -124,12 +197,14 @@ test('finishing a review only waits for the rating to be saved', async ({ page }
 
 test('logging out and changing accounts never shows or uploads the previous account library', async ({ page }) => {
   const cloud = cloudFixture(); await cloud.install(page); await login(page); await addWord(page)
+  await expect(page.locator('.save-status')).toContainText('云端已同步')
   await page.goto('/settings'); await page.getByRole('button', { name: '退出登录' }).click()
   await login(page, 'two@example.com')
   await page.goto('/words'); await expect(page.getByRole('heading', { name: 'meditate', exact: true })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: '还没有收藏单词' })).toBeVisible()
   expect(cloud.state('two@example.com').words).toHaveLength(0)
   await addWord(page, 'grow')
+  await expect(page.locator('.save-status')).toContainText('云端已同步')
   expect(cloud.state('one@example.com').words.map(w => w.lemma)).toEqual(['meditate'])
   expect(cloud.state('two@example.com').words.map(w => w.lemma)).toEqual(['grow'])
 })

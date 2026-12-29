@@ -228,7 +228,7 @@ async function grade(rating: Rating) {
   error.value = ''
   pendingSubmission ??= { id: eventId, cardId: item.card.id, expectedVersion: item.card.version, reviewedAt: reviewedAt.value, isCorrect: correct.value, rating, responseMs: responseMs.value, answerText: originalAnswer.value }
   try {
-    const updated = await store.review(pendingSubmission, item)
+    const updated = await store.review(pendingSubmission, item, selected.value === 'all')
     if (!alive) return
     if (!item.retry && (rating === 1 || (selected.value !== 'all' && isLearningCard(updated)))) {
       // Paired grades are consecutive. Rebuild the pair only if both cards need a retry.
