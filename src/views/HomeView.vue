@@ -121,12 +121,22 @@ const modes: { type: CardType; icon: string; title: string; color: string }[] = 
 
 <style scoped>
 .hero-panel {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   min-height: 238px;
   padding-block: 34px;
-  background: #f7faf5 url("../assets/lake-wide.webp") right center / auto 100% no-repeat;
+  background: #edf6f8;
   border-bottom: 1px solid var(--border);
+}
+.hero-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 40%;
+  z-index: -1;
+  background: url("../assets/waves.webp") center 69% / cover no-repeat;
+  mask-image: linear-gradient(to right, transparent, black 44%);
 }
 .hero-content { margin-inline: auto; width: min(var(--width), 100% - var(--gutter) * 2); padding-right: 45%; }
 .hero-date { display: flex; align-items: center; gap: 9px; color: #45685e; font-weight: 500; }
@@ -194,7 +204,6 @@ const modes: { type: CardType; icon: string; title: string; color: string }[] = 
   .vocabulary-overview { padding-left: 22px; }
 }
 @media (max-width: 840px) {
-  .hero-panel { background-position: right -85px center; }
   .hero-panel h2 { font-size: 27px; }
   .dashboard-middle { grid-template-columns: 1fr; padding-block: 24px; }
   .week-panel { padding-right: 0; }
@@ -205,7 +214,12 @@ const modes: { type: CardType; icon: string; title: string; color: string }[] = 
   .recent-list { column-gap: 28px; }
 }
 @media (max-width: 720px) {
-  .hero-panel { min-height: 205px; background-image: url("../assets/lake-small.webp"); background-size: auto 120%; background-position: right center; }
+  .hero-panel { min-height: 205px; }
+  .hero-panel::before {
+    left: 39%;
+    background-image: url("../assets/waves-small.webp");
+    mask-image: linear-gradient(to right, transparent, rgb(0 0 0 / 16%) 20%, black 65%);
+  }
   .hero-content { padding-right: 32%; }
   .hero-actions { gap: 8px; margin-top: 18px; }
   .hero-actions .btn { font-size: 13px; padding: 10px 13px; }
@@ -226,7 +240,7 @@ const modes: { type: CardType; icon: string; title: string; color: string }[] = 
   .empty-recent h3 { font-size: 14px; }
 }
 @media (max-width: 510px) {
-  .hero-panel { background-position: right -44px center; background-size: auto 116%; padding-block: 26px; }
+  .hero-panel { padding-block: 26px; }
   .hero-content { padding-right: 19%; }
   .hero-panel h2 { font-size: 23px; }
   .hero-date { font-size: 12px; gap: 6px; }
