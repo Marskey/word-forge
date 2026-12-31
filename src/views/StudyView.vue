@@ -104,6 +104,7 @@ async function prepare() {
   await nextTick()
   if (current.value?.card.cardType === 'spelling') input.value?.focus()
   else firstAction.value?.focus()
+  if (selected.value === 'all' && current.value?.card.cardType === 'listening') void play()
 }
 
 // Keep the active question stable. Due learning steps only join at a card

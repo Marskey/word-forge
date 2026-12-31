@@ -36,12 +36,27 @@ async function snapshot(page: Page): Promise<Snapshot> {
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
+    const state = window as Window & { __speechPlayCount?: number }
+    state.__speechPlayCount = 0
     localStorage.setItem('wordforge-preferences-v1', JSON.stringify({ audioMode: 'tts' }))
     Object.defineProperty(window, 'speechSynthesis', { value: {
       cancel() {}, resume() {}, getVoices: () => [],
-      speak(utterance: { onend: (() => void) | null }) { setTimeout(() => utterance.onend?.(), 10) },
+      speak(utterance: { onend: (() => void) | null }) {
+        state.__speechPlayCount = (state.__speechPlayCount ?? 0) + 1
+        setTimeout(() => utterance.onend?.(), 10)
+      },
     } })
   })
+})
+
+test('comprehensive dictation auto-plays once and remains manually replayable', async ({ page }) => {
+  await addWord(page)
+  await page.goto('/study?mode=all')
+  await page.getByRole('button', { name: /开始练习/ }).click()
+  await expect(page.locator('.review-progress')).toContainText('听写训练')
+  await expect.poll(() => page.evaluate(() => (window as Window & { __speechPlayCount?: number }).__speechPlayCount)).toBe(1)
+  await page.getByRole('button', { name: '播放听写发音', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => (window as Window & { __speechPlayCount?: number }).__speechPlayCount)).toBe(2)
 })
 
 test('mixed review hides meaning until recall, saves both grades, and finishes the word for the round', async ({ page }) => {
